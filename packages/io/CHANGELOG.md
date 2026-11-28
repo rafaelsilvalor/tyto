@@ -1,5 +1,18 @@
 # @tyto/io
 
+## 5.14.7
+
+### Patch Changes
+
+- Updated dependencies [f2391aa]
+  - @tyto/core@0.61.0
+  - @tyto/plugin-api@0.33.0
+  - @tyto/export-html@0.9.1
+  - @tyto/export-svg@2.1.19
+  - @tyto/pipeline@0.13.9
+  - @tyto/recipe@0.14.9
+  - @tyto/template-lang@0.8.38
+
 ## 5.14.6
 
 ### Patch Changes
