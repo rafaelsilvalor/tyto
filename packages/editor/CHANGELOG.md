@@ -1,5 +1,15 @@
 # @tyto/editor
 
+## 0.23.4
+
+### Patch Changes
+
+- Updated dependencies [f2391aa]
+  - @tyto/core@0.61.0
+  - @tyto/brief-lang@0.12.13
+  - @tyto/recipe@0.14.9
+  - @tyto/template-lang@0.8.38
+
 ## 0.23.3
 
 ### Patch Changes

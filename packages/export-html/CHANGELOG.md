@@ -1,5 +1,13 @@
 # @tyto/export-html
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [f2391aa]
+  - @tyto/core@0.61.0
+  - @tyto/plugin-api@0.33.0
+
 ## 0.9.0
 
 ### Minor Changes

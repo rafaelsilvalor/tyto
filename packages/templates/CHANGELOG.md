@@ -1,5 +1,20 @@
 # @tyto/templates
 
+## 1.3.22
+
+### Patch Changes
+
+- Updated dependencies [d8500c5]
+- Updated dependencies [a599b44]
+- Updated dependencies [e4a8368]
+- Updated dependencies [f2391aa]
+- Updated dependencies [21cb2f9]
+- Updated dependencies [59434d4]
+- Updated dependencies [a43f1bc]
+  - @tyto/template-kit@0.29.0
+  - @tyto/house-style@0.9.6
+  - @tyto/core@0.61.0
+
 ## 1.3.21
 
 ### Patch Changes

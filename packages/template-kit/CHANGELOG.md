@@ -1,5 +1,46 @@
 # @tyto/template-kit
 
+## 0.29.0
+
+### Minor Changes
+
+- d8500c5: `capText` gains an `estimatedAdvance` parameter (TYTO-905): with nothing to measure and an
+  area bounded in width, it wraps each written line by whole characters at that advance, as
+  news-da-semana's `lineCount` did. The default, 0, keeps counting only the written lines, so
+  every render stays the same.
+- f2391aa: A brief may name its own colours (ADR 0233, TYTO-911). `colors: { vermelho: '#e30613' }` in the
+  frontmatter is a reserved key: each entry is checked as a mark name and a hex colour
+  (`W_BRIEF_COLOR_INVALID` otherwise) and reaches the template as `context.colors`.
+  `highlightsFromValues` resolves a colour mark the template does not define against those colours,
+  after the template's own names, and reports `W_TEMPLATE_MARK_UNKNOWN` for a name nobody defines;
+  the host writes it at the mark's range. The plugin protocol is 33: the call carries `colors` and
+  the report schema has the new code. A brief without `colors` compiles byte for byte as before.
+- 21cb2f9: TYTO-913: an area draws its own box. `area({ box: { fill, stroke, shadow }, radius, … })` draws
+  one rect at the area's final size under its flow and floats, with a radius per corner (scaled
+  together as CSS does when they overrun a side), an outline and a shadow. The numbers are new
+  `AREA_PARAMETERS`; with no paint nothing is drawn and the draft is unchanged. `clampedRadii` is
+  exported.
+- 59434d4: TYTO-914: an area lays children in a grid or wraps them. `flow: 'grid'` with `columns` or
+  `columnMin` and a slot's `span`; `wrap: true` on a row; `crossGap` between lines and grid rows;
+  `align: 'baseline'` puts a row's, a line's or a grid row's first baselines on one line. Text
+  anchors gain an optional `firstBaseline`, and `firstBaselineOf` is exported. An area that uses
+  none of these lays out as before.
+- a43f1bc: TYTO-915: `repeat(items, (item, index) => child)` puts a child per item among an area's children,
+  named `<area>.<index>` in a named area, absent and collapsing like any other child.
+  `areaIn(room, description, { guide: true })` draws each area's outline and name last, at its final
+  box, at every level of nesting, without changing any measured size; `GUIDE_OUTLINE` holds its
+  colour, stroke rule and label size. Without the option every draft is what it was.
+
+### Patch Changes
+
+- a599b44: `capitals` sets the words inside bold, italic and a mark in capitals too, at any depth, so a capitalised title with a highlighted word no longer comes out in mixed case; a formula and a line break stay as typed (TYTO-917). The azul approved list now uses the kit's `capitals` instead of its own copy, so an emphasised name is set in capitals as well; names without emphasis draw the same bytes.
+- e4a8368: `fittedColumn` fits a size only when its pieces run nowhere past the room, so a `gapFloor` of 0 no longer accepts every size; at the floor it reports the room the column lacks to fit (`gapFloor × Σweights − free`, the real overrun at a `gapFloor` of 0) and any orphan the floor leaves (TYTO-916).
+- Updated dependencies [f2391aa]
+  - @tyto/core@0.61.0
+  - @tyto/brief-lang@0.12.13
+  - @tyto/export-html@0.9.1
+  - @tyto/template-lang@0.8.38
+
 ## 0.28.0
 
 ### Minor Changes

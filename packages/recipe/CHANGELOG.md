@@ -1,5 +1,13 @@
 # @tyto/recipe
 
+## 0.14.9
+
+### Patch Changes
+
+- Updated dependencies [f2391aa]
+  - @tyto/core@0.61.0
+  - @tyto/brief-lang@0.12.13
+
 ## 0.14.8
 
 ### Patch Changes
