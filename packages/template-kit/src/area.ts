@@ -1,11 +1,11 @@
 import type { GroupDraft, NodeDraft, RectDraft } from '@tyto/core/template';
-import { group, rect } from '@tyto/core/template';
+import { group, rect, text } from '@tyto/core/template';
 
 import type { Anchor, Block, Padding } from './blocks.js';
 import { columnOrder } from './order.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 
-import type { Color, Paint } from '@tyto/core';
+import type { Color, Paint, TextSpan } from '@tyto/core';
 
 /**
  * The layout area (TYTO-912, ADR 0232): one piece that groups children, sets the gaps, the
@@ -26,7 +26,8 @@ import type { Color, Paint } from '@tyto/core';
  *
  * The draft is a group of the flow's children followed by the floats; the box the area draws
  * (TYTO-913, {@link AreaBox}) goes first, under both. `flow` is the one place a grid or a wrapping row enters
- * (TYTO-914), and `children` is a plain list a repeat over a brief list can produce (TYTO-915).
+ * (TYTO-914), and {@link repeat} puts a child per brief item among the children (TYTO-915). Laid
+ * out with `{ guide: true }`, each area draws its outline and its name last, over everything.
  */
 
 /* ----------------------------------------------------------------- the helpers -- */
@@ -372,8 +373,23 @@ export interface AreaSlot {
   readonly span?: number;
 }
 
-/** A child as written: an item, a slot around one, or nothing (an absent optional child). */
-export type AreaChild = AreaItem | AreaSlot | undefined | null | false;
+/** One child {@link repeat} made: an item, a slot around one, or nothing. */
+export type RepeatedChild = AreaItem | AreaSlot | undefined | null | false;
+
+/**
+ * A child per item of a list (TYTO-915): what {@link repeat} returns, written among an area's
+ * children. Plain data, like the area: the children are made when it is written.
+ */
+export interface AreaRepeat {
+  readonly kind: 'repeat';
+  readonly children: readonly RepeatedChild[];
+}
+
+/**
+ * A child as written: an item, a slot around one, nothing (an absent optional child), or a
+ * {@link repeat} that stands for a child per item.
+ */
+export type AreaChild = RepeatedChild | AreaRepeat;
 
 /**
  * The paints of the box an area draws behind its children (TYTO-913): its fill, its outline's
@@ -508,6 +524,50 @@ export function area(options: AreaOptions): AreaDescription {
   };
 }
 
+/**
+ * A child per item, in the items' order (TYTO-915): the node system's "for each". Written among
+ * an area's children, `repeat(facts, (fact, index) => …)` stands for one child per fact, each a
+ * child like any other — sized, gapped, and absent when `make` answers nothing — so an empty
+ * list leaves an area with nothing in its flow, which collapses (ADR 0232 decision 6).
+ *
+ * In an area with a name, the child made from item `index` is named `<area>.<index>`: the name
+ * `order` reads, and the name a child area with none of its own takes, so a guide labels it. In
+ * an area with no name, the children keep the positional names every unnamed child has. Items
+ * come in the order the template passes them, which for a brief's list is the brief's order.
+ */
+export function repeat<Item>(
+  items: readonly Item[],
+  make: (item: Item, index: number) => RepeatedChild,
+): AreaRepeat {
+  return { kind: 'repeat', children: items.map((item, index) => make(item, index)) };
+}
+
+/**
+ * The guide's outline (TYTO-915): a stroke inside the area's edge and its name, in the colour
+ * and the width `compile` draws around each slot's node in a guide (ADR 0220's note). It mirrors
+ * `outlineWidth` and `areaNodes` in `packages/core/src/brief/guide.ts` and `GAP_COLOR` in
+ * `packages/core/src/scene/gap.ts`, written again here because the kit imports values only
+ * from `@tyto/core/template`; the card that lets a template know it compiles the guide unifies
+ * the two.
+ */
+export const GUIDE_OUTLINE = {
+  color: { r: 255, g: 0, b: 170, a: 1 },
+  labelSize: 20,
+  /** The stroke's width for a box of this size, floored so a small one still shows. */
+  width: (width: number, height: number): number =>
+    Math.max(2, Math.round(Math.min(width, height) / 120)),
+} as const;
+
+/** How {@link areaIn} lays an area out, beyond its room. */
+export interface AreaLayoutOptions {
+  /**
+   * Draw each area's outline and name, at every level of nesting (TYTO-915). Off, the drafts
+   * are what they were. Nothing in the template's context says it compiles a guide yet, so a
+   * template cannot turn this on from a real guide compile until the core says so.
+   */
+  readonly guide?: boolean;
+}
+
 /* ------------------------------------------------------------------ the layout -- */
 
 /** How one axis of a child is sized once its parent has decided. */
@@ -531,14 +591,43 @@ function isArea(item: AreaItem): item is AreaDescription {
   return typeof item !== 'function' && 'kind' in item && item.kind === 'area';
 }
 
-function entryOf(child: AreaChild, index: number): Entry[] {
+function isRepeat(child: AreaChild): child is AreaRepeat {
+  return typeof child === 'object' && child !== null && 'kind' in child && child.kind === 'repeat';
+}
+
+/** A written child as an entry; `positional` is its name when nothing names it. */
+function entryOf(child: RepeatedChild, positional: string): Entry[] {
   if (child === undefined || child === null || child === false) return [];
   const slotted = typeof child !== 'function' && 'item' in child;
   const item = slotted ? child.item : child;
   if (item === undefined || item === null || item === false) return [];
   const slot: Omit<AreaSlot, 'item'> = slotted ? child : {};
   const own = isArea(item) ? item.name : undefined;
-  return [{ item, slot, name: slot.name ?? own ?? `\u0000child ${index}` }];
+  return [{ item, slot, name: slot.name ?? own ?? positional }];
+}
+
+/** A child {@link repeat} made in the area named `owner`: `<area>.<index>`, and its area too. */
+function repeatedEntryOf(child: RepeatedChild, owner: string, index: number): Entry[] {
+  const name = `${owner}.${index}`;
+  return entryOf(child, name).map((entry) => ({
+    item:
+      isArea(entry.item) && entry.item.name === undefined ? { ...entry.item, name } : entry.item,
+    slot: entry.slot,
+    name,
+  }));
+}
+
+/** An area's children as entries, each repeat spread into a child per item. */
+function entriesOf(description: AreaDescription): Entry[] {
+  const owner = description.name;
+  return description.children.flatMap((child, index) => {
+    if (!isRepeat(child)) return entryOf(child, `\u0000child ${index}`);
+    return child.children.flatMap((made, at) =>
+      owner === undefined
+        ? entryOf(made, `\u0000child ${index}.${at}`)
+        : repeatedEntryOf(made, owner, at),
+    );
+  });
 }
 
 /** An area's own size on one axis, as its parameters state it. */
@@ -575,9 +664,15 @@ function roomFor(resolved: Resolved, bound: number, share?: number): number {
   return bound;
 }
 
-function build(item: AreaItem, room: Area, width: Resolved, height: Resolved): Block | undefined {
+function build(
+  item: AreaItem,
+  room: Area,
+  width: Resolved,
+  height: Resolved,
+  guide: boolean,
+): Block | undefined {
   if (typeof item === 'function') return item(room) ?? undefined;
-  if (isArea(item)) return layOut(item, room, width, height);
+  if (isArea(item)) return layOut(item, room, width, height, guide);
   return item;
 }
 
@@ -672,6 +767,8 @@ interface Setting {
   readonly room: Area;
   readonly resolvedWidth: Resolved;
   readonly resolvedHeight: Resolved;
+  /** Whether each area laid out inside draws its guide outline. */
+  readonly guide: boolean;
 }
 
 /** What a flow leaves its area to finish: its size, its children placed, and its overflow. */
@@ -696,15 +793,16 @@ function layOut(
   room: Area,
   resolvedWidth: Resolved,
   resolvedHeight: Resolved,
+  guide: boolean,
 ): Laid | undefined {
   const parameters = description.parameters;
-  const entries = description.children.flatMap(entryOf);
+  const entries = entriesOf(description);
   const flowing = columnOrder(
     entries.filter((entry) => entry.slot.float === undefined),
     description.order,
   );
   const floating = entries.filter((entry) => entry.slot.float !== undefined);
-  const setting: Setting = { parameters, room, resolvedWidth, resolvedHeight };
+  const setting: Setting = { parameters, room, resolvedWidth, resolvedHeight, guide };
   const lined =
     parameters.flow === 'grid' || (parameters.flow === 'row' && parameters.wrap === 'wrap');
   const flowed = lined ? linesOf(setting, flowing) : flowOf(setting, flowing);
@@ -715,7 +813,7 @@ function layOut(
   const box = boxOf(description, width, height);
   if (box !== undefined) drafts.unshift(box);
   for (const entry of floating) {
-    const item = build(entry.item, { width, height }, HUG, HUG);
+    const item = build(entry.item, { width, height }, HUG, HUG, guide);
     if (item === undefined) continue;
     const float = entry.slot.float!;
     const [across, down] = FRACTIONS[float.anchor];
@@ -723,6 +821,8 @@ function layOut(
     const dy = (down === 0 ? 0 : down * (height - item.height)) + (float.y ?? 0);
     drafts.push(shifted(item.draft, dx, dy));
   }
+  // Last, at the final box, once the size is settled: the outline never moves the layout.
+  if (guide) drafts.push(...guideOutline(description.name, width, height, drafts));
 
   return {
     width,
@@ -821,6 +921,7 @@ function flowOf(setting: Setting, flowing: readonly Entry[]): Flowed {
       child.entry.item,
       roomOf(child, mainRoomOf),
       ...resolvedOf(child, child.main),
+      setting.guide,
     );
     if (child.block === undefined) {
       child.absent = true;
@@ -837,7 +938,12 @@ function flowOf(setting: Setting, flowing: readonly Entry[]): Flowed {
       // A child held by its bounds is built again at the size it was held to; a ready block
       // keeps its size and sits at the start of the room it is given.
       const fixed: Resolved = { mode: 'fixed', size: child.size };
-      child.block = build(item, roomOf(child, child.size), ...resolvedOf(child, fixed));
+      child.block = build(
+        item,
+        roomOf(child, child.size),
+        ...resolvedOf(child, fixed),
+        setting.guide,
+      );
     }
   }
 
@@ -874,7 +980,12 @@ function flowOf(setting: Setting, flowing: readonly Entry[]): Flowed {
     for (const [index, child] of filling.entries()) {
       const share = split[index]!;
       const fixed: Resolved = { mode: 'fixed', size: share };
-      child.block = build(child.entry.item, roomOf(child, share), ...resolvedOf(child, fixed));
+      child.block = build(
+        child.entry.item,
+        roomOf(child, share),
+        ...resolvedOf(child, fixed),
+        setting.guide,
+      );
       child.size = share;
       if (child.block === undefined) {
         child.absent = true;
@@ -1012,7 +1123,13 @@ function linesOf(setting: Setting, flowing: readonly Entry[]): Flowed {
         ? parameters.columnMin
         : flowing.reduce((most, entry) => {
             if ((entry.slot.span ?? 1) > 1) return most;
-            const natural = build(entry.item, { width: Infinity, height: Infinity }, HUG, HUG);
+            const natural = build(
+              entry.item,
+              { width: Infinity, height: Infinity },
+              HUG,
+              HUG,
+              setting.guide,
+            );
             return Math.max(most, natural?.width ?? 0);
           }, 0);
   let cutSpan = 0;
@@ -1041,7 +1158,13 @@ function linesOf(setting: Setting, flowing: readonly Entry[]): Flowed {
       width = typeof written === 'number' ? { mode: 'fixed', size: written } : HUG;
       roomWidth = width.mode === 'fixed' ? width.size : Infinity;
     }
-    let block = build(entry.item, { width: roomWidth, height: roomHeight }, width, height);
+    let block = build(
+      entry.item,
+      { width: roomWidth, height: roomHeight },
+      width,
+      height,
+      setting.guide,
+    );
     if (block === undefined) continue;
     let size = grid ? span * columnWidth + (span - 1) * gap : block.width;
     if (!grid && width.mode === 'hug') {
@@ -1051,7 +1174,9 @@ function linesOf(setting: Setting, flowing: readonly Entry[]): Flowed {
         // Held by its bounds, as in a row that does not wrap: built again at that width.
         width = { mode: 'fixed', size };
         roomWidth = size;
-        block = build(entry.item, { width: size, height: roomHeight }, width, height) ?? block;
+        block =
+          build(entry.item, { width: size, height: roomHeight }, width, height, setting.guide) ??
+          block;
       }
     }
     cells.push({ entry, block, size, span, x: 0, roomWidth, width, stretches });
@@ -1102,7 +1227,13 @@ function linesOf(setting: Setting, flowing: readonly Entry[]): Flowed {
       const item = cell.entry.item;
       if (cell.stretches && (typeof item === 'function' || isArea(item))) {
         const fixed: Resolved = { mode: 'fixed', size: tall };
-        const again = build(item, { width: cell.roomWidth, height: tall }, cell.width, fixed);
+        const again = build(
+          item,
+          { width: cell.roomWidth, height: tall },
+          cell.width,
+          fixed,
+          setting.guide,
+        );
         if (again !== undefined) {
           cell.block = again;
           offset = 0;
@@ -1311,20 +1442,74 @@ function justified(
   return offsets.map((offset, index) => offset + step * index);
 }
 
+/** The first styled span in `drafts`, depth first, as the core guide picks its label's face. */
+function firstSpan(drafts: readonly NodeDraft[]): TextSpan | undefined {
+  for (const draft of drafts) {
+    if (draft.kind === 'group') {
+      const span = firstSpan(draft.children);
+      if (span !== undefined) return span;
+    }
+    if (draft.kind === 'text') {
+      const span = draft.runs.find((run): run is TextSpan => run.kind === 'text');
+      if (span !== undefined) return span;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * An area's outline and its name over its `drafts`, at its final `width` × `height`, as the
+ * core guide outlines a slot's node (`areaNodes` in `packages/core/src/brief/guide.ts`). The
+ * label draws in the first face the area's own drafts use; with none, the outline alone.
+ */
+function guideOutline(
+  name: string | undefined,
+  width: number,
+  height: number,
+  drafts: readonly NodeDraft[],
+): NodeDraft[] {
+  const label = name ?? 'area';
+  const paint: Paint = { kind: 'solid', color: GUIDE_OUTLINE.color };
+  const stroke = GUIDE_OUTLINE.width(width, height);
+  const outline = rect({
+    name: `${label}-outline`,
+    size: { w: width, h: height },
+    stroke: { paint, width: stroke, align: 'inside' },
+  });
+  const span = firstSpan(drafts);
+  if (span === undefined) return [outline];
+  const { decoration: _decoration, box: _box, ...plain } = span;
+  return [
+    outline,
+    text({
+      name: `${label}-label`,
+      transform: { x: stroke * 2, y: stroke * 2 },
+      box: { w: Math.max(0, width - stroke * 4) },
+      runs: [{ ...plain, text: label, size: GUIDE_OUTLINE.labelSize, color: paint }],
+      overflow: 'grow',
+    }),
+  ];
+}
+
 /**
  * An area laid out in `room`: a block as large as its sizes say, with how far its flow runs past
  * a bounded room (no child is shrunk to fit; that stays with `fittedColumn`). An area that
- * collapses answers an empty block.
+ * collapses answers an empty block. With `guide`, every area inside draws its outline and name.
  */
-export function areaIn(room: Area, description: AreaDescription): Laid {
+export function areaIn(
+  room: Area,
+  description: AreaDescription,
+  options: AreaLayoutOptions = {},
+): Laid {
   const resolvedOf = (axis: 'width' | 'height'): Resolved => {
     const size = ownSize(description.parameters, axis);
     if (typeof size === 'number') return { mode: 'fixed', size };
     if (size === 'auto' || size === 'hug') return HUG;
     return { mode: 'fill', weight: size === 'fill' ? 1 : size.fill };
   };
+  const guide = options.guide === true;
   return (
-    layOut(description, room, resolvedOf('width'), resolvedOf('height')) ?? {
+    layOut(description, room, resolvedOf('width'), resolvedOf('height'), guide) ?? {
       width: 0,
       height: 0,
       draft: groupOf([], description.name),

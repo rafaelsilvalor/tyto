@@ -253,6 +253,14 @@ puts the children's first baselines on one line, so texts of different sizes rea
 a text's anchor gives `firstBaseline` for it, and a block with no words sits on its foot. Do not
 compute a grid's columns by hand in a template.
 
+**An area repeats a child per brief item** (TYTO-915). Write `repeat(items, (item, index) => …)`
+among an area's children instead of a loop that builds the children by hand: one child per item,
+in the items' order, each sized, gapped and absent like any other child, so an empty list leaves
+an area that collapses. In an area with a name the children are named `<area>.<index>`, which
+`order` reads. `areaIn(room, description, { guide: true })` draws each area's outline and name,
+at every level of nesting, without changing any size; a template cannot yet learn that it
+compiles a guide, so nothing turns it on in a real guide render (ADR 0232's note).
+
 ### A block's size and spacing come from the brief through the kit
 
 A template whose blocks sit in the kit's `blockColumn` takes the four block adjustments of the

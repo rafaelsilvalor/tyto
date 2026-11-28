@@ -170,3 +170,38 @@ drafts written on 21cb2f96, before this note.
   the cap height, and every arrangement that passes an anchor on passes its first child's.
   Absent, it is `baseline`; a block with no words sits on its foot, as CSS synthesises a baseline
   from the bottom edge. In a column, `'baseline'` is `'start'`.
+
+## Note of 2026-11-28 — repeating over a list, and the outline in a guide (TYTO-915)
+
+`repeat(items, (item, index) => child)` is written among an area's children and stands for one
+child per item, in the items' order — a brief's list arrives in the brief's order. Each child it
+makes is a child like any other: sized by its slot, gapped, placed by `order`, and absent when it
+answers nothing (decision 6), so an empty list leaves an area that collapses. In an area with a
+name, the child made from item `index` is named `<area>.<index>`, the name `order` reads, and a
+child area with no name of its own takes it; one that has a name keeps it. In an area with no
+name, the children keep the positional names every unnamed child has, so `order` cannot reach
+them, and the ids `frame()` derives stay unique.
+
+`areaIn(room, description, { guide: true })` draws each area's outline and its name, at every
+level of nesting: one rect at the area's final size with a stroke inside its edge and no fill,
+named `<name>-outline`, and a label `<name>-label` in the first face the area's own drafts use
+(no face, the outline alone), both last in the area's group, after the flow and the floats. They
+are added once the size is settled, so the outline never changes a measured size, an anchor or an
+overflow; a collapsed area draws nothing. The colour, the stroke rule
+`max(2, round(min(w, h) / 120))` and the label's 20 px are `GUIDE_OUTLINE`, a copy of the core
+guide's (`outlineWidth` and `areaNodes` in `packages/core/src/brief/guide.ts`, `GAP_COLOR` in
+`packages/core/src/scene/gap.ts`), because the kit imports values only from
+`@tyto/core/template`. Without the option every draft is what it was: `area-frozen.test.ts`
+holds.
+
+**Nothing enters `AREA_PARAMETERS`.** A repeat is an input — the children — not a number or a
+word a panel edits, and the outline has no setting: its look is the guide's, the same in every
+template.
+
+**No template can turn the outline on in a real guide compile yet.** `TemplateContext` carries
+no sign that `compile` runs with `guide: true` (ADR 0220's note): the guide adds its areas after
+the template answers. Carrying it needs a field in `TemplateContext`, in the isolated
+`TemplateCall` schema (a strict object, so the RPC protocol moves, ADR 0149), and a rule in
+`guideOf` that puts the kit's outlines in the `areas` layer — a layer names top-level nodes only,
+and an outline nested in an area's group would otherwise go with that group into `texto`. That
+is a change to `@tyto/core` and `@tyto/plugin-api`, left to its own card and record.
