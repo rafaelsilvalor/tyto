@@ -134,3 +134,39 @@ How it relates to the older pieces:
   with a box. Measured on 2026-11-28 in the system Chrome on the informativo's example brief, the
   four frames drawn with the band body as an area box differ from the `rect(` version by 0 of
   1,458,000 px each.
+
+## Note of 2026-11-28 — grids, wrapping rows and the baseline (TYTO-914)
+
+`flow` gains `'grid'`, and a row gains `wrap`; both lay children on lines across the area, line
+under line `crossGap` apart (a new parameter; `area()` copies `gap` into it when only `gap` is
+given), each line as tall as its tallest child. New `AREA_PARAMETERS`: `crossGap`, `wrap`
+(`'nowrap'` or `'wrap'`; the option also takes `true`, since the schema has no boolean kind),
+`columns` and `columnMin`; `align` gains `'baseline'` and a slot gains `span`. An area that uses
+none of them lays out byte for byte as before: `area-frozen.test.ts` holds hashes of 101 areas'
+drafts written on 21cb2f96, before this note.
+
+- **A grid** has `columns` columns, or, when that is 0, as many `columnMin` wide as fit, widened
+  to share the width; neither gives one column. It divides the area's definite width, else the
+  room's; with neither bounded, columns are `columnMin` wide, or as wide as the widest child that
+  takes one column. Children go row by row; one whose `span` no longer fits the row starts the
+  next. **A span wider than the grid is cut to its columns**, and the columns and gaps cut are
+  reported as `overflow`, as decision 8 reports everything else. A child's width is its cell's
+  unless it states a number or `'hug'`. `justify` does not apply: the cells fill the width.
+- **A wrapping row** breaks before a child that would run past its width — the area's definite
+  width, else the room's — and a child that reaches the end exactly stays. `justify` places each
+  line, against the area's width, or its widest line when it hugs. **A `fill` width acts as
+  hug in a wrapping row**: no line has a room left to share until the lines are known, and a
+  share per line would make a child's width depend on its neighbours' breaks. A column ignores
+  `wrap`. A child wider than the line has a line of its own, and what it runs past is overflow;
+  lines that run past the area's height (or the bounded room's) are overflow too.
+- **Across a line**, `align` places each child within the line's height, and a child whose
+  height is `'fill'` — or unset, in an area that stretches (decision 3) — is built again at the
+  line's height, one more build. Children on lines are measured with an unbounded height and read
+  by their boxes; `measureFrom: 'capitals'` stays a column's.
+- **`align: 'baseline'`** on a row, a wrapped line or a grid row moves each child down until its
+  first line's baseline sits on the deepest one, as CSS aligns by the first baseline. The
+  kit's anchor (ADR 0230 decision 2) gave the first capitals and the last baseline, so it gains
+  an optional `firstBaseline`: `capText` and `textIn` give it as the first line's capitals plus
+  the cap height, and every arrangement that passes an anchor on passes its first child's.
+  Absent, it is `baseline`; a block with no words sits on its foot, as CSS synthesises a baseline
+  from the bottom edge. In a column, `'baseline'` is `'start'`.

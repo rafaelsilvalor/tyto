@@ -238,6 +238,7 @@ describe('the area-taking text forms', () => {
     expect(top.anchor).toEqual({
       capTop: capOffset(32, 1.25),
       baseline: capOffset(32, 1.25) + pitch + 32 * 0.709,
+      firstBaseline: capOffset(32, 1.25) + 32 * 0.709,
     });
     const middle = textIn(value, { width: 400, height: 200 }, style, {
       lineHeight: 1.25,

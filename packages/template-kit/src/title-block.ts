@@ -1,6 +1,6 @@
 import { group, image, rect, solid } from '@tyto/core/template';
 
-import { type Block, anchorOf, at, block, stack } from './blocks.js';
+import { type Block, anchorOf, at, block, firstBaselineOf, stack } from './blocks.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 import { type Measure, type TextStyle, textBlock, textIn } from './text.js';
 
@@ -166,6 +166,7 @@ export function titleBlockIn(
           anchor: {
             capTop: tops[0]! + anchorOf(first.item).capTop,
             baseline: tops[kept.length - 1]! + anchorOf(last.item).baseline,
+            firstBaseline: tops[0]! + firstBaselineOf(first.item),
           },
         }
       : {}),

@@ -58,11 +58,21 @@ const GAPS = [undefined, 0, 12, 0.1, 0.3, 1 / 3, -4];
 const ALIGNS: readonly (Align | undefined)[] = [undefined, 'start', 'center', 'end'];
 const NAMES = [undefined, 'pilha'];
 
+/**
+ * A block without the first baseline TYTO-914 added to anchors: new information the older forms
+ * did not compute, so it is left out where their blocks are compared.
+ */
+function asBefore(drawn: Block): Block {
+  if (drawn.anchor === undefined) return drawn;
+  const { firstBaseline: _firstBaseline, ...anchor } = drawn.anchor;
+  return { ...drawn, anchor };
+}
+
 /** A new form's block without what it adds: the shape the older form returned. */
 function withoutOverflow(drawn: Block & { readonly overflow: number }): Block {
   const { overflow, ...rest } = drawn;
   expect(overflow).toBe(0);
-  return rest;
+  return asBefore(rest);
 }
 
 describe('the older arrangement forms draw what they drew', () => {
@@ -79,7 +89,7 @@ describe('the older arrangement forms draw what they drew', () => {
               ...(name === undefined ? {} : { name }),
             };
             const before = oldStack(options);
-            expect(stack(options)).toEqual(before);
+            expect(asBefore(stack(options))).toEqual(before);
             const given = {
               ...(gap === undefined ? {} : { gap }),
               ...(align === undefined ? {} : { align }),
@@ -106,7 +116,7 @@ describe('the older arrangement forms draw what they drew', () => {
             name: 'linha',
           };
           const before = oldRow(options);
-          expect(row(options)).toEqual(before);
+          expect(asBefore(row(options))).toEqual(before);
           const given = {
             ...(gap === undefined ? {} : { gap }),
             ...(align === undefined ? {} : { align }),
@@ -124,7 +134,7 @@ describe('the older arrangement forms draw what they drew', () => {
     for (const item of [box(100, 40, 'a'), worded(300, 48, 9.6, 43.6, 'title')]) {
       for (const padding of paddings) {
         const before = oldInset({ item, padding });
-        expect(inset({ item, padding })).toEqual(before);
+        expect(asBefore(inset({ item, padding }))).toEqual(before);
         const [top, right, bottom, left] =
           typeof padding === 'number' ? [padding, padding, padding, padding] : padding;
         expect(withoutOverflow(insetIn(UNBOUNDED, item, { top, right, bottom, left }))).toEqual(
@@ -199,6 +209,7 @@ describe('the area-taking forms', () => {
     expect(drawn.anchor).toEqual({
       capTop: 9.6,
       baseline: placed!.transform.y + body.anchor.baseline,
+      firstBaseline: 43.6,
     });
   });
 

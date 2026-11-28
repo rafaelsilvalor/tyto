@@ -49,6 +49,7 @@ export {
   type StackOptions,
   type StackParameters,
   anchorOf,
+  firstBaselineOf,
   at,
   block,
   inset,

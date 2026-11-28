@@ -37,6 +37,16 @@ export function anchorOf(item: Block): Anchor {
 }
 
 /**
+ * Where a block's first line sits on its baseline (TYTO-914): its anchor's `firstBaseline`, its
+ * only baseline when the anchor gives no first one, or its foot when it has no words — as CSS
+ * synthesises a baseline from a box's bottom edge.
+ */
+export function firstBaselineOf(item: Block): number {
+  const anchor = anchorOf(item);
+  return anchor.firstBaseline ?? anchor.baseline;
+}
+
+/**
  * The anchor of an arrangement: its first child's capitals and its last child's baseline, each
  * moved by where the arrangement put it. Absent when no child has words, so a block of shapes
  * reads exactly as it did before anchors existed.
@@ -53,6 +63,7 @@ function anchorAcross(
     anchor: {
       capTop: offsets[0]! + anchorOf(first).capTop,
       baseline: offsets[items.length - 1]! + anchorOf(last).baseline,
+      firstBaseline: offsets[0]! + firstBaselineOf(first),
     },
   };
 }
@@ -121,13 +132,48 @@ export const AREA_PARAMETERS = {
   flow: {
     kind: 'choice',
     default: 'column',
-    choices: ['column', 'row'],
-    description: 'The direction the children follow: down a column or along a row.',
+    choices: ['column', 'row', 'grid'],
+    description:
+      'The direction the children follow: down a column, along a row, or into the cells of a ' +
+      'grid, row by row (TYTO-914).',
   },
   gap: {
     kind: 'length',
     default: 0,
-    description: 'Space between neighbours, in px; a child may state its own gap above it.',
+    description:
+      'Space between neighbours, in px, and between the columns of a grid; a child may state ' +
+      'its own gap above (or before) it.',
+  },
+  crossGap: {
+    kind: 'length',
+    default: 0,
+    description:
+      'Space between the lines of a wrapping row and between the rows of a grid, in px; ' +
+      '`area()` sets it to `gap` when only `gap` is given (TYTO-914).',
+  },
+  wrap: {
+    kind: 'choice',
+    default: 'nowrap',
+    choices: ['nowrap', 'wrap'],
+    description:
+      'Whether a row breaks: a child that would run past the line goes to the next line, the ' +
+      'lines `crossGap` apart. A `fill` width acts as hug in a wrapping row, since no line has a ' +
+      'room left to share. A column does not wrap (TYTO-914).',
+  },
+  columns: {
+    kind: 'ratio',
+    default: 0,
+    min: 0,
+    description:
+      "A grid's number of columns; 0 takes as many `columnMin` wide as fit, or one (TYTO-914).",
+  },
+  columnMin: {
+    kind: 'length',
+    default: 0,
+    min: 0,
+    description:
+      "The narrowest a grid's column gets, in px, when `columns` is 0: the grid takes as many " +
+      'as fit and widens them to fill its width.',
   },
   measureFrom: {
     kind: 'choice',
@@ -146,10 +192,12 @@ export const AREA_PARAMETERS = {
   align: {
     kind: 'choice',
     default: 'start',
-    choices: ['start', 'center', 'end', 'stretch'],
+    choices: ['start', 'center', 'end', 'stretch', 'baseline'],
     description:
       'Where a child sits across the flow; stretch gives a child with no size of its own the ' +
-      "area's whole width (in a column) or height (in a row).",
+      "area's whole width (in a column) or height (in a row, or its line's); baseline puts the " +
+      "first lines' baselines of a row, a line or a grid row on one line, and is start in a " +
+      'column (TYTO-914).',
   },
   paddingTop: { kind: 'length', default: 0, description: 'Room inside the area, above, in px.' },
   paddingRight: { kind: 'length', default: 0, description: 'Room inside, on the right, in px.' },
@@ -320,6 +368,8 @@ export interface AreaSlot {
   readonly gapAbove?: number;
   /** Out of the flow, held to a point of the area's box and drawn above the flow. */
   readonly float?: Float;
+  /** The columns this child takes in a grid; more than the grid has is cut to them. */
+  readonly span?: number;
 }
 
 /** A child as written: an item, a slot around one, or nothing (an absent optional child). */
@@ -370,6 +420,7 @@ export interface AreaOptions extends Partial<
     | 'paddingRight'
     | 'paddingBottom'
     | 'paddingLeft'
+    | 'wrap'
     | 'radiusTopLeft'
     | 'radiusTopRight'
     | 'radiusBottomRight'
@@ -380,6 +431,8 @@ export interface AreaOptions extends Partial<
   readonly width?: AreaSize;
   readonly height?: AreaSize;
   readonly padding?: Padding;
+  /** A row that breaks onto the next line (`'wrap'`); `true` is `'wrap'`. */
+  readonly wrap?: boolean | AreaParameters['wrap'];
   /** The box's corners: one radius for all four, or `[tl, tr, br, bl]` like CSS. */
   readonly radius?: Radius;
   readonly box?: AreaBox;
@@ -425,11 +478,17 @@ function radiusValues(radius: Radius | undefined): Partial<AreaParameters> {
 
 /** An area, described: nothing is measured or drawn until {@link areaIn} offers it room. */
 export function area(options: AreaOptions): AreaDescription {
-  const { name, width, height, padding, radius, box, order, children, ...scalars } = options;
+  const { name, width, height, padding, radius, wrap, box, order, children, ...scalars } = options;
   const across = sizeValues(width);
   const down = sizeValues(height);
   const given: Partial<AreaParameters> = {
     ...scalars,
+    ...(scalars.crossGap === undefined && scalars.gap !== undefined
+      ? { crossGap: scalars.gap }
+      : {}),
+    ...(wrap === undefined
+      ? {}
+      : { wrap: wrap === true ? 'wrap' : wrap === false ? 'nowrap' : wrap }),
     ...paddingValues(padding),
     ...radiusValues(radius),
     ...(across.mode === undefined ? {} : { widthMode: across.mode }),
@@ -607,6 +666,27 @@ interface Child {
   absent?: boolean;
 }
 
+/** The area, its room and its own size on each axis, as every flow reads them. */
+interface Setting {
+  readonly parameters: AreaParameters;
+  readonly room: Area;
+  readonly resolvedWidth: Resolved;
+  readonly resolvedHeight: Resolved;
+}
+
+/** What a flow leaves its area to finish: its size, its children placed, and its overflow. */
+interface Flowed {
+  readonly width: number;
+  readonly height: number;
+  /** The children present in the flow, in the order they were placed. */
+  readonly blocks: readonly Block[];
+  /** Each child's draft, moved to its place in the area. */
+  readonly drafts: readonly NodeDraft[];
+  /** How far down each child was moved, which the area's anchor reads. */
+  readonly tops: readonly number[];
+  readonly overflow: number;
+}
+
 /**
  * Lay out an area in `room`, its own size on each axis already resolved by its parent (or by
  * {@link areaIn} from its parameters). `undefined` when it collapses.
@@ -618,6 +698,47 @@ function layOut(
   resolvedHeight: Resolved,
 ): Laid | undefined {
   const parameters = description.parameters;
+  const entries = description.children.flatMap(entryOf);
+  const flowing = columnOrder(
+    entries.filter((entry) => entry.slot.float === undefined),
+    description.order,
+  );
+  const floating = entries.filter((entry) => entry.slot.float !== undefined);
+  const setting: Setting = { parameters, room, resolvedWidth, resolvedHeight };
+  const lined =
+    parameters.flow === 'grid' || (parameters.flow === 'row' && parameters.wrap === 'wrap');
+  const flowed = lined ? linesOf(setting, flowing) : flowOf(setting, flowing);
+  if (flowed.blocks.length === 0 && parameters.collapse === 'when-empty') return undefined;
+
+  const { width, height } = flowed;
+  const drafts = [...flowed.drafts];
+  const box = boxOf(description, width, height);
+  if (box !== undefined) drafts.unshift(box);
+  for (const entry of floating) {
+    const item = build(entry.item, { width, height }, HUG, HUG);
+    if (item === undefined) continue;
+    const float = entry.slot.float!;
+    const [across, down] = FRACTIONS[float.anchor];
+    const dx = (across === 0 ? 0 : across * (width - item.width)) + (float.x ?? 0);
+    const dy = (down === 0 ? 0 : down * (height - item.height)) + (float.y ?? 0);
+    drafts.push(shifted(item.draft, dx, dy));
+  }
+
+  return {
+    width,
+    height,
+    draft: groupOf(drafts, description.name),
+    ...anchorAcross(flowed.blocks, flowed.tops),
+    overflow: flowed.overflow,
+  };
+}
+
+/**
+ * A column or a row that does not wrap (TYTO-912): two passes along one axis, each child placed
+ * by the gaps, `justify` along the flow and `align` across it.
+ */
+function flowOf(setting: Setting, flowing: readonly Entry[]): Flowed {
+  const { parameters, room, resolvedWidth, resolvedHeight } = setting;
   const column = parameters.flow === 'column';
   const capitals = column && parameters.measureFrom === 'capitals';
   const [mainStart, mainEnd, crossStart, crossEnd] = column
@@ -652,13 +773,6 @@ function layOut(
   const [ownCrossMin, ownCrossMax] = column
     ? [parameters.minWidth, parameters.maxWidth]
     : [parameters.minHeight, parameters.maxHeight];
-
-  const entries = description.children.flatMap(entryOf);
-  const flowing = columnOrder(
-    entries.filter((entry) => entry.slot.float === undefined),
-    description.order,
-  );
-  const floating = entries.filter((entry) => entry.slot.float !== undefined);
 
   const resolve = (entry: Entry, axis: 'width' | 'height', isMain: boolean): Resolved => {
     const written =
@@ -771,7 +885,6 @@ function layOut(
   }
 
   const present = children.filter((child) => child.absent !== true);
-  if (present.length === 0 && parameters.collapse === 'when-empty') return undefined;
   const blocks = present.map((child) => child.block!);
   const sizes = present.map((child) => child.size!);
   const placed = place(
@@ -791,8 +904,13 @@ function layOut(
     ownMainDefinite === undefined ? 0 : Math.max(0, innerMain - placed.content),
   );
 
-  // Across it: the area's own size, or its widest child's.
-  const widest = blocks.reduce((most, item) => Math.max(most, crossOf(item)), 0);
+  // Across it: the area's own size, or its widest child's. A row aligned by the baseline is as
+  // tall as its children once each first baseline sits on the deepest one.
+  const baseline = !column && parameters.align === 'baseline';
+  const lowered = baseline ? onBaseline(blocks) : [];
+  const widest = baseline
+    ? blocks.reduce((most, item, index) => Math.max(most, lowered[index]! + item.height), 0)
+    : blocks.reduce((most, item) => Math.max(most, crossOf(item)), 0);
   const ownCross = bounded(
     ownCrossDefinite ?? widest + crossStart + crossEnd,
     ownCrossMin,
@@ -807,33 +925,292 @@ function layOut(
   const tops: number[] = [];
   for (const [index, item] of blocks.entries()) {
     const along = mainStart + offsets[index]!;
-    const across = crossStart + offsetFor(parameters.align, innerCross, crossOf(item));
+    const across =
+      crossStart +
+      (baseline
+        ? lowered[index]!
+        : offsetFor(crossAlign(parameters.align), innerCross, crossOf(item)));
     const [dx, dy] = column ? [across, along] : [along, across];
     drafts.push(shifted(item.draft, dx, dy));
     tops.push(dy);
   }
 
   const [width, height] = column ? [ownCross, ownMain] : [ownMain, ownCross];
-  const box = boxOf(description, width, height);
-  if (box !== undefined) drafts.unshift(box);
-  for (const entry of floating) {
-    const item = build(entry.item, { width, height }, HUG, HUG);
-    if (item === undefined) continue;
-    const float = entry.slot.float!;
-    const [across, down] = FRACTIONS[float.anchor];
-    const dx = (across === 0 ? 0 : across * (width - item.width)) + (float.x ?? 0);
-    const dy = (down === 0 ? 0 : down * (height - item.height)) + (float.y ?? 0);
-    drafts.push(shifted(item.draft, dx, dy));
-  }
-
   const limit = ownMainDefinite === undefined ? mainRoom : ownMain;
   return {
     width,
     height,
-    draft: groupOf(drafts, description.name),
-    ...anchorAcross(blocks, tops),
+    blocks,
+    drafts,
+    tops,
     overflow: Math.max(overrun(contentOuter, limit), overrun(ownMain, mainRoom)),
   };
+}
+
+/** `align` as `offsetFor` reads it: `'baseline'` is placed by {@link onBaseline}, or at the start. */
+function crossAlign(align: AreaParameters['align']): 'start' | 'center' | 'end' | 'stretch' {
+  return align === 'baseline' ? 'start' : align;
+}
+
+/** How far down each block goes so that every first baseline sits on the deepest one. */
+function onBaseline(blocks: readonly Block[]): number[] {
+  const baselines = blocks.map(firstBaselineOf);
+  const deepest = baselines.reduce((most, each) => Math.max(most, each), -Infinity);
+  return baselines.map((each) => deepest - each);
+}
+
+/** Below this, a child that reaches a line's end exactly is not past it (sums of decimals). */
+const EDGE = 1e-9;
+
+/** A child of a grid or a wrapping row, as it is placed on its line. */
+interface Cell {
+  readonly entry: Entry;
+  block: Block;
+  /** Its width on the line: the cell's in a grid, its own in a wrapping row. */
+  readonly size: number;
+  /** The columns it takes in a grid, cut to the grid's; 1 in a wrapping row. */
+  readonly span: number;
+  /** Where it starts on its line, from the line's start. */
+  x: number;
+  /** The room and the width it was built with, to build it again at its line's height. */
+  readonly roomWidth: number;
+  readonly width: Resolved;
+  /** Built again at its line's height: its height is `'fill'`, or unset in a stretching area. */
+  readonly stretches: boolean;
+}
+
+/**
+ * A grid or a row that wraps (TYTO-914): children placed on lines across the area, line under
+ * line `crossGap` apart, each line as tall as its tallest child.
+ *
+ * - A grid has `columns` columns, or as many `columnMin` wide as fit, sharing its width (its
+ *   own, else the room's) less the gaps; a child takes `span` columns and starts the next row
+ *   when they no longer fit on this one. With no width to divide, columns are `columnMin` wide,
+ *   or as wide as the widest child that takes one.
+ * - A wrapping row breaks before a child that would run past its width (its own, else the
+ *   room's); a child that reaches the end exactly stays. `justify` places each line; a `fill`
+ *   width is hug, since no line has room left to share.
+ * - Across each line, `align` places a child within the line's height, `'baseline'` puts the
+ *   first baselines on one line, and a child whose height is `'fill'` — or unset, when the area
+ *   stretches — is built again at the line's height. Children read their boxes, not capitals.
+ */
+function linesOf(setting: Setting, flowing: readonly Entry[]): Flowed {
+  const { parameters, room, resolvedWidth, resolvedHeight } = setting;
+  const grid = parameters.flow === 'grid';
+  const { gap, paddingTop, paddingRight, paddingBottom, paddingLeft } = parameters;
+  const ownWidth = definite(resolvedWidth, room.width);
+  const ownHeight = definite(resolvedHeight, room.height);
+  const lineWidth = (ownWidth ?? room.width) - paddingLeft - paddingRight;
+
+  // A grid's columns, and how far a span cut to them runs past the grid.
+  const count = grid ? columnsOf(parameters, lineWidth, flowing.length) : 1;
+  const columnWidth = !grid
+    ? 0
+    : Number.isFinite(lineWidth)
+      ? (lineWidth - (count - 1) * gap) / count
+      : parameters.columnMin > 0
+        ? parameters.columnMin
+        : flowing.reduce((most, entry) => {
+            if ((entry.slot.span ?? 1) > 1) return most;
+            const natural = build(entry.item, { width: Infinity, height: Infinity }, HUG, HUG);
+            return Math.max(most, natural?.width ?? 0);
+          }, 0);
+  let cutSpan = 0;
+
+  const cells: Cell[] = [];
+  for (const entry of flowing) {
+    const { resolved: height, stretches } = heightIn(entry, parameters.align);
+    const roomHeight = height.mode === 'fixed' ? height.size : Infinity;
+    const written = writtenSize(entry, 'width');
+    let span = 1;
+    let width: Resolved;
+    let roomWidth: number;
+    if (grid) {
+      const asked = Math.max(1, Math.floor(entry.slot.span ?? 1));
+      span = Math.min(asked, count);
+      cutSpan = Math.max(cutSpan, (asked - span) * (columnWidth + gap));
+      const cellWidth = span * columnWidth + (span - 1) * gap;
+      width =
+        typeof written === 'number'
+          ? { mode: 'fixed', size: written }
+          : written === 'hug'
+            ? HUG
+            : { mode: 'fixed', size: cellWidth };
+      roomWidth = width.mode === 'fixed' ? width.size : cellWidth;
+    } else {
+      width = typeof written === 'number' ? { mode: 'fixed', size: written } : HUG;
+      roomWidth = width.mode === 'fixed' ? width.size : Infinity;
+    }
+    let block = build(entry.item, { width: roomWidth, height: roomHeight }, width, height);
+    if (block === undefined) continue;
+    let size = grid ? span * columnWidth + (span - 1) * gap : block.width;
+    if (!grid && width.mode === 'hug') {
+      const [min, max] = widthBounds(entry);
+      size = bounded(block.width, min, max);
+      if (size !== block.width && (typeof entry.item === 'function' || isArea(entry.item))) {
+        // Held by its bounds, as in a row that does not wrap: built again at that width.
+        width = { mode: 'fixed', size };
+        roomWidth = size;
+        block = build(entry.item, { width: size, height: roomHeight }, width, height) ?? block;
+      }
+    }
+    cells.push({ entry, block, size, span, x: 0, roomWidth, width, stretches });
+  }
+
+  const lines = grid ? gridRows(cells, count, columnWidth + gap) : wrapped(cells, lineWidth, gap);
+
+  // Along each line: a wrapping row's lines are placed by the gaps and `justify`.
+  let widest = count * columnWidth + (count - 1) * gap;
+  let across = 0;
+  if (!grid) {
+    const placedLines = lines.map((line) =>
+      place(
+        line.map((cell) => cell.size),
+        line.map(() => ({ capTop: 0, baseline: 0 })),
+        line.map((cell, index) => (index === 0 ? 0 : (cell.entry.slot.gapAbove ?? gap))),
+        gap,
+        false,
+      ),
+    );
+    widest = placedLines.reduce((most, each) => Math.max(most, each.content), 0);
+    const measure = ownWidth === undefined ? widest : lineWidth;
+    for (const [index, line] of lines.entries()) {
+      const { offsets, content } = placedLines[index]!;
+      across = Math.max(across, overrun(content, lineWidth));
+      const moved = justified(offsets, parameters.justify, Math.max(0, measure - content));
+      for (const [at, cell] of line.entries()) cell.x = moved[at]!;
+    }
+  }
+
+  // Across each line: its height, each child's place in it, and the children that fill it.
+  const baseline = parameters.align === 'baseline';
+  const blocks: Block[] = [];
+  const drafts: NodeDraft[] = [];
+  const tops: number[] = [];
+  let down = 0;
+  for (const [index, line] of lines.entries()) {
+    if (index > 0) down += parameters.crossGap;
+    const lowered = baseline ? onBaseline(line.map((cell) => cell.block)) : [];
+    const tall = line.reduce(
+      (most, cell, at) => Math.max(most, (baseline ? lowered[at]! : 0) + cell.block.height),
+      0,
+    );
+    for (const [at, cell] of line.entries()) {
+      let offset = baseline
+        ? lowered[at]!
+        : offsetFor(crossAlign(parameters.align), tall, cell.block.height);
+      const item = cell.entry.item;
+      if (cell.stretches && (typeof item === 'function' || isArea(item))) {
+        const fixed: Resolved = { mode: 'fixed', size: tall };
+        const again = build(item, { width: cell.roomWidth, height: tall }, cell.width, fixed);
+        if (again !== undefined) {
+          cell.block = again;
+          offset = 0;
+        }
+      }
+      const dx = paddingLeft + cell.x;
+      const dy = paddingTop + down + offset;
+      blocks.push(cell.block);
+      drafts.push(shifted(cell.block.draft, dx, dy));
+      tops.push(dy);
+    }
+    down += tall;
+  }
+
+  const contentOuter = down + paddingTop + paddingBottom;
+  const width = bounded(
+    ownWidth ?? widest + paddingLeft + paddingRight,
+    parameters.minWidth,
+    parameters.maxWidth,
+  );
+  const height = bounded(ownHeight ?? contentOuter, parameters.minHeight, parameters.maxHeight);
+  const limit = ownHeight === undefined ? room.height : height;
+  return {
+    width,
+    height,
+    blocks,
+    drafts,
+    tops,
+    overflow: Math.max(
+      overrun(contentOuter, limit),
+      overrun(height, room.height),
+      across,
+      cutSpan,
+      overrun(width, room.width),
+    ),
+  };
+}
+
+/** A child's size on one axis as written: its slot's, a child area's own, or unset. */
+function writtenSize(entry: Entry, axis: 'width' | 'height'): AreaSize {
+  return entry.slot[axis] ?? (isArea(entry.item) ? ownSize(entry.item.parameters, axis) : 'auto');
+}
+
+/**
+ * A child's height on a line: a number is fixed; anything else is measured by its content, and
+ * `'fill'` — or unset, when the area stretches — is built again at the line's height.
+ */
+function heightIn(
+  entry: Entry,
+  align: AreaParameters['align'],
+): { readonly resolved: Resolved; readonly stretches: boolean } {
+  const size = writtenSize(entry, 'height');
+  if (typeof size === 'number') return { resolved: { mode: 'fixed', size }, stretches: false };
+  const stretches = size === 'auto' ? align === 'stretch' : size !== 'hug';
+  return { resolved: HUG, stretches };
+}
+
+/** A grid's number of columns: `columns`, or as many `columnMin` wide as fit, at least one. */
+function columnsOf(parameters: AreaParameters, width: number, children: number): number {
+  if (parameters.columns >= 1) return Math.floor(parameters.columns);
+  if (parameters.columnMin <= 0) return 1;
+  if (!Number.isFinite(width)) return Math.max(1, children);
+  return Math.max(
+    1,
+    Math.floor((width + parameters.gap) / (parameters.columnMin + parameters.gap)),
+  );
+}
+
+/** A grid's rows: each cell after the last, a new row when its span no longer fits. */
+function gridRows(cells: readonly Cell[], count: number, step: number): Cell[][] {
+  const rows: Cell[][] = [];
+  let column = 0;
+  for (const cell of cells) {
+    const row = rows[rows.length - 1];
+    if (row === undefined || column + cell.span > count) {
+      rows.push([cell]);
+      column = 0;
+    } else row.push(cell);
+    cell.x = column * step;
+    column += cell.span;
+  }
+  return rows;
+}
+
+/** A wrapping row's lines: a new line before the child that would run past `width`. */
+function wrapped(cells: readonly Cell[], width: number, gap: number): Cell[][] {
+  const lines: Cell[][] = [];
+  let reach = 0;
+  for (const cell of cells) {
+    const line = lines[lines.length - 1];
+    const before = cell.entry.slot.gapAbove ?? gap;
+    if (line === undefined || reach + before + cell.size > width + EDGE) {
+      lines.push([cell]);
+      reach = cell.size;
+    } else {
+      line.push(cell);
+      reach += before + cell.size;
+    }
+  }
+  return lines;
+}
+
+/** A child's least and most width in a row: its slot's, or a child area's own. */
+function widthBounds(entry: Entry): [number, number] {
+  const own = isArea(entry.item)
+    ? [entry.item.parameters.minWidth, entry.item.parameters.maxWidth]
+    : [0, Infinity];
+  return [entry.slot.min ?? own[0]!, entry.slot.max ?? own[1]!];
 }
 
 /**

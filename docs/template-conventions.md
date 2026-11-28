@@ -242,6 +242,17 @@ floats; corners that add up to more than a side are scaled together as CSS does.
 nothing is drawn, whatever the numbers say. A box with children is an area; a lone shape
 (a circle, a capsule, a dot) stays `shape`.
 
+**An area lays children in a grid or wraps them** (TYTO-914). `flow: 'grid'` with `columns: 3`
+(or `columnMin: 160`, as many columns at least that wide as fit) shares the area's width less the
+gaps among equal columns; a child's slot `span` takes more than one, and a child starts the next
+row when its span no longer fits. `wrap: true` on a row puts a child that would run past the
+line on the next one. Lines and rows are `crossGap` apart (`gap` when only `gap` is given), each
+as tall as its tallest child; a child whose height is `'fill'`, or unset in an area that
+stretches, takes its line's height. `align: 'baseline'` on a row, a wrapped line or a grid row
+puts the children's first baselines on one line, so texts of different sizes read as one line;
+a text's anchor gives `firstBaseline` for it, and a block with no words sits on its foot. Do not
+compute a grid's columns by hand in a template.
+
 ### A block's size and spacing come from the brief through the kit
 
 A template whose blocks sit in the kit's `blockColumn` takes the four block adjustments of the

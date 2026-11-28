@@ -201,6 +201,7 @@ describe('the anchor through arrangements (ADR 0230 decision 2)', () => {
     expect(drawn.anchor).toEqual({
       capTop: first.anchor!.capTop,
       baseline: lastTop + last.anchor!.baseline,
+      firstBaseline: first.anchor!.capTop + 10 * 0.709,
     });
   });
 
@@ -225,10 +226,16 @@ describe('the anchor through arrangements (ADR 0230 decision 2)', () => {
     const across = row({ items: [shape(20, 100), small], align: 'center' });
     const room = (100 - small.height) / 2;
 
-    expect(across.anchor).toEqual({ capTop: 0, baseline: room + small.anchor!.baseline });
+    // The row's first child is a shape: its first baseline is its foot.
+    expect(across.anchor).toEqual({
+      capTop: 0,
+      baseline: room + small.anchor!.baseline,
+      firstBaseline: 100,
+    });
     expect(inset({ item: small, padding: [12, 0, 3, 0] }).anchor).toEqual({
       capTop: 12 + small.anchor!.capTop,
       baseline: 12 + small.anchor!.baseline,
+      firstBaseline: 12 + small.anchor!.capTop + 10 * 0.709,
     });
   });
 });
