@@ -1393,6 +1393,16 @@ export const diagnosticCodes = {
     fatal: false,
     fatality: 'A warning never replaces a value (ADR 0013).',
   },
+  W_TEMPLATE_MARK_UNKNOWN: {
+    severity: 'warning',
+    summary: "A colour mark names a colour neither the template nor the brief's `colors` defines.",
+    template:
+      "Artwork '{artwork}' in format '{format}': mark '{family}:{name}' names a colour neither template '{template}' nor the brief's colors defines; the text keeps the colour around it.",
+    spec: 'docs/adr/0233-a-brief-may-name-its-own-colours.md',
+    fatal: false,
+    fatality:
+      'The text is still drawn, in the style around it, as an unmapped mark always was (ADR 0013).',
+  },
   W_EXTERNAL_ART_MISSING: {
     severity: 'warning',
     summary:
@@ -1414,6 +1424,15 @@ export const diagnosticCodes = {
     spec: 'docs/adr/0153-a-template-declares-its-configurable-values-in-its-manifest.md',
     fatal: false,
     fatality: 'A warning never replaces a value (ADR 0013).',
+  },
+  W_BRIEF_COLOR_INVALID: {
+    severity: 'warning',
+    summary: "An entry of a brief's `colors` is not a colour name and a hex colour.",
+    template: "Colour '{name}' in the brief's colors {problem}; it is ignored.",
+    spec: 'docs/adr/0233-a-brief-may-name-its-own-colours.md',
+    fatal: false,
+    fatality:
+      'A refused entry costs that entry alone; a warning never replaces a value (ADR 0013).',
   },
   W_TEMPLATE_VALUE_INVALID: {
     severity: 'warning',

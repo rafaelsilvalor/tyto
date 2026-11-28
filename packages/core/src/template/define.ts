@@ -155,6 +155,14 @@ export interface TemplateContext {
    * crosses to a template running in its plugin's process with the call (TYTO-439).
    */
   readonly values?: TemplateValues;
+
+  /**
+   * The colours the brief names for itself under `colors:` (ADR 0233), name to hex:
+   * `{ vermelho: '#e30613' }`. A colour mark whose name the template does not define reads
+   * them, so `{cor:vermelho}` draws in red with no template code (`highlightsFromValues` in
+   * the kit). Absent when the brief names none, so such a call is the object it was.
+   */
+  readonly colors?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -242,6 +250,18 @@ export type TemplateReport =
       readonly ratio: number;
       /** Never set, for the reason the orphan report gives. */
       readonly overflow?: undefined;
+    }
+  | {
+      /**
+       * A colour mark, `{family:name}`, names a colour neither the template nor the brief's
+       * `colors` defines (ADR 0233). The host finds the mark in the artwork's text and puts
+       * the diagnostic at its range; the text is drawn in the style around it, as before.
+       */
+      readonly code: 'W_TEMPLATE_MARK_UNKNOWN';
+      readonly family: string;
+      readonly name: string;
+      /** Never set, for the reason the orphan report gives. */
+      readonly overflow?: undefined;
     };
 
 /** Every code a template may report, for the checks that cannot read a type. */
@@ -250,7 +270,14 @@ export const templateReportCodes = [
   'W_TEMPLATE_ORPHAN',
   'W_TEMPLATE_FILE_MISSING',
   'W_TEMPLATE_LOW_CONTRAST',
+  'W_TEMPLATE_MARK_UNKNOWN',
 ] as const;
+
+/**
+ * The longest `family` or `name` an unknown-mark report carries: a plugin's report is
+ * untrusted (ADR 0058), and a mark's key or value is one word of the brief.
+ */
+export const MARK_WORD_LIMIT = 80;
 
 /**
  * The longest `word` an orphan report carries. A plugin's report is untrusted (ADR 0058), and

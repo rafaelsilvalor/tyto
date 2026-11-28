@@ -693,6 +693,42 @@ describe('a template reports beside its frame (ADR 0058)', () => {
     ]);
   });
 
+  it('puts an unknown-mark report at the directive when no slot writes the mark (ADR 0233)', async () => {
+    const unknown = defineTemplate(MANIFEST, (context) => {
+      if (context.artwork.index === 1 && context.format === 'feed') {
+        context.report({ code: 'W_TEMPLATE_MARK_UNKNOWN', family: 'cor', name: 'roxo' });
+      }
+      return promoCurso.build(context);
+    });
+
+    const result = compile(await resolved(PLACED), unknown, { formats: FORMATS });
+
+    expect(result.ok && result.diagnostics).toEqual([
+      {
+        severity: 'warning',
+        code: 'W_TEMPLATE_MARK_UNKNOWN',
+        message:
+          "Artwork 'slide-2' in format 'feed': mark 'cor:roxo' names a colour neither template 'promo-curso' nor the brief's colors defines; the text keeps the colour around it.",
+        range: SLIDES[1],
+      },
+    ]);
+  });
+
+  it('hands a template no colors when the brief names none, and the brief’s when it does', async () => {
+    const seen: unknown[] = [];
+    const looking = defineTemplate(MANIFEST, (context) => {
+      seen.push('colors' in context ? context.colors : 'absent');
+      return promoCurso.build(context);
+    });
+    const brief = await resolved(PLACED);
+
+    compile(brief, looking, { formats: FORMATS });
+    compile({ ...brief, colors: { vermelho: '#e30613' } }, looking, { formats: FORMATS });
+
+    expect(new Set(seen.slice(0, seen.length / 2))).toEqual(new Set(['absent']));
+    expect(seen.at(-1)).toEqual({ vermelho: '#e30613' });
+  });
+
   it('says nothing for a template that reports nothing, which is the control', async () => {
     const result = compile(await resolved(PLACED), promoCurso, { formats: FORMATS });
 

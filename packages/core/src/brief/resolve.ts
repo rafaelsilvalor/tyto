@@ -10,7 +10,11 @@ import type { AssetRef } from '../scene/primitives.js';
 import { type SourceRange, sourceRange } from '../source/range.js';
 import type { TemplateConfigurations, TemplateSelection } from '../template/configurations.js';
 import { type BriefDefaults, measured } from '../template/configured-brief.js';
-import type { SuppliedValue, SuppliedValues } from '../template/declared-values.js';
+import {
+  type SuppliedValue,
+  type SuppliedValues,
+  checkValue,
+} from '../template/declared-values.js';
 import {
   BLOCK_NAME,
   CLOSES_SLIDES,
@@ -187,6 +191,13 @@ export interface ResolvedBrief {
    */
   readonly values?: SuppliedValues;
   /**
+   * The colours the brief names under `colors:` (ADR 0233), name to hex, each entry checked:
+   * a name a mark can write and a hex colour. `compile` hands them to the template as
+   * `context.colors`. Absent when the brief names none, so such a brief resolves to the
+   * object it did.
+   */
+  readonly colors?: Readonly<Record<string, string>>;
+  /**
    * The brand that configuration draws (ADR 0155), whose kit `compile` hands the template in
    * place of the manifest's. Absent when it names none.
    */
@@ -241,8 +252,49 @@ export interface ResolveOptions {
   readonly guide?: boolean;
 }
 
-/** Reserved frontmatter keys: metadata about the brief, not slots of the template. */
-const RESERVED = new Set(['template', 'formats']);
+/**
+ * Reserved frontmatter keys: metadata about the brief, not slots of the template. `colors`
+ * is the brief's own colours (ADR 0233), read by {@link briefColors}.
+ */
+const RESERVED = new Set(['template', 'formats', 'colors']);
+
+/** What a mark's value may be (`MarkValue` in the brief grammar): `{cor:<name>}`. */
+const COLOR_NAME = /^[a-zA-Z0-9_-]+$/u;
+
+/**
+ * The brief's `colors:` map (ADR 0233), each entry checked on its own: a name `{cor:<name>}`
+ * can write and a hex colour. A refused entry is `W_BRIEF_COLOR_INVALID` at the key and the
+ * others stand; a value that is no map at all is one warning. `undefined` when the brief
+ * writes no `colors`, or none of its entries stands.
+ */
+function briefColors(
+  written: unknown,
+  range: SourceRange,
+  report: (problem: Diagnostic) => void,
+): Readonly<Record<string, string>> | undefined {
+  if (written === undefined) return undefined;
+  const refuse = (name: string, problem: string) => {
+    report(diagnostic('W_BRIEF_COLOR_INVALID', { name, problem }, { range }));
+  };
+  if (written === null || typeof written !== 'object' || Array.isArray(written)) {
+    refuse('colors', "is not a map of names to colours, as in colors: { vermelho: '#e30613' }");
+    return undefined;
+  }
+  const colors: Record<string, string> = {};
+  for (const [name, value] of Object.entries(written)) {
+    if (!COLOR_NAME.test(name)) {
+      refuse(name, 'is not a name a mark can write: letters, digits, - and _ only');
+      continue;
+    }
+    const checked = checkValue({ type: 'color', default: '#000000' }, value);
+    if ('problem' in checked) {
+      refuse(name, checked.problem);
+      continue;
+    }
+    colors[name] = checked.value as string;
+  }
+  return Object.keys(colors).length === 0 ? undefined : colors;
+}
 
 function plainText(text: RichText): string {
   return text
@@ -1640,6 +1692,11 @@ export async function resolve(
   }
   resolver.finish(ast.frontmatter.range ?? ast.range);
 
+  const colorsRange = ast.frontmatter.ranges.colors ?? ast.frontmatter.range ?? ast.range;
+  const colors = briefColors(ast.frontmatter.data.colors, colorsRange, (problem) => {
+    resolver.report(problem);
+  });
+
   const built = resolver.build(formats);
   // The brief's values over the configuration's, value by value (ADR 0226).
   const configured = selection?.configuration === undefined ? undefined : selection.values;
@@ -1655,6 +1712,7 @@ export async function resolve(
             ...(selection.brand === undefined ? {} : { brand: selection.brand }),
           }),
       ...(values === undefined ? {} : { values }),
+      ...(colors === undefined ? {} : { colors }),
     },
     resolver.diagnostics,
   );

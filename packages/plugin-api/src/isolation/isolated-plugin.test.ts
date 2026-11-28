@@ -2089,6 +2089,86 @@ describe('an isolated template’s reports (ADR 0058)', () => {
       [empty, long, mixed].map((answer) => (answer.ok ? 'ok' : answer.error[0]?.code)),
     ).toEqual(['E_PLUGIN_PROTOCOL', 'E_PLUGIN_PROTOCOL', 'E_PLUGIN_PROTOCOL']);
   });
+
+  it('carries an unknown-mark report with its family and name (ADR 0233)', async () => {
+    const report = { code: 'W_TEMPLATE_MARK_UNKNOWN', family: 'cor', name: 'roxo' };
+    const answer = await buildIn([report]);
+
+    expect(answer.ok && answer.value.reports).toEqual([report]);
+  });
+
+  it('refuses an unknown-mark report with a name a mark cannot write, too long, or a range', async () => {
+    const spaced = await buildIn([{ code: 'W_TEMPLATE_MARK_UNKNOWN', family: 'cor', name: 'a b' }]);
+    const long = await buildIn([
+      { code: 'W_TEMPLATE_MARK_UNKNOWN', family: 'cor', name: 'x'.repeat(81) },
+    ]);
+    const ranged = await buildIn([
+      { code: 'W_TEMPLATE_MARK_UNKNOWN', family: 'cor', name: 'roxo', range: { start: 0, end: 1 } },
+    ]);
+
+    expect(
+      [spaced, long, ranged].map((answer) => (answer.ok ? 'ok' : answer.error[0]?.code)),
+    ).toEqual(['E_PLUGIN_PROTOCOL', 'E_PLUGIN_PROTOCOL', 'E_PLUGIN_PROTOCOL']);
+  });
+});
+
+describe('an isolated template sees the brief’s own colours (ADR 0233)', () => {
+  const CALL: TemplateCall = {
+    format: 'feed',
+    size: { w: 10, h: 10 },
+    idPrefix: 'lamina-1.feed',
+    artwork: { id: 'lamina-1', index: 0, count: 1 },
+    slots: {},
+    adjustments: {},
+    brand: {},
+    colors: { vermelho: '#e30613', 'azul-2': '#0055ff' },
+  };
+
+  /** Builds once in a real guest with `call`, handing back what it saw as `colors`. */
+  async function seenWith(call: unknown): Promise<Result<TemplateAnswer, Diagnostics>> {
+    const pack: TemplatePack = {
+      id: 'demo',
+      templates: [],
+      build: (_template, context) => ({
+        format: JSON.stringify(context.colors ?? 'none'),
+        size: context.size,
+        children: [],
+      }),
+    };
+    const { connected } = await isolate((host) => host.registerTemplatePack(pack), {
+      contributes: ['template-pack'],
+    });
+    if (!connected.ok) throw new Error(connected.error[0]?.message);
+    const host = createPluginHost();
+    const activated = host.tryActivate(connected.value.plugin);
+    if (!activated.ok) throw new Error(activated.error[0]?.message);
+    const [registered] = host.registry.templatePacks();
+    const build = registered?.build as unknown as IsolatedPackBuild;
+    return build('demo', call as TemplateCall, [], NO_SHIPPED_FILES);
+  }
+
+  it('crosses to the plugin’s process as the host sent it', async () => {
+    const answer = await seenWith(CALL);
+
+    expect(answer.ok && JSON.parse(answer.value.frame.format)).toEqual(CALL.colors);
+  });
+
+  it('is optional, so a brief that names none is a call without the field', async () => {
+    const { colors: _colors, ...without } = CALL;
+    const answer = await seenWith(without);
+
+    expect(answer.ok && answer.value.frame.format).toBe('"none"');
+  });
+
+  it('refuses a colour that is no hex, or a name a mark cannot write', async () => {
+    const named = await seenWith({ ...CALL, colors: { vermelho: 'red' } });
+    const spaced = await seenWith({ ...CALL, colors: { 'a b': '#e30613' } });
+
+    expect([named, spaced].map((answer) => (answer.ok ? 'ok' : answer.error[0]?.code))).toEqual([
+      'E_PLUGIN_CALL',
+      'E_PLUGIN_CALL',
+    ]);
+  });
 });
 
 describe('an isolated template sees every artwork’s adjustments (ADR 0203)', () => {
