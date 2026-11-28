@@ -24,6 +24,8 @@ import {
   TYPE,
 } from './tokens.js';
 
+import { capitals } from '@tyto/template-kit';
+
 import type { Inline, RichText } from '@tyto/core';
 import type { LabelColumn, SlotTableStyle, TextStyle, TitleBlockStyle } from '@tyto/template-kit';
 
@@ -157,13 +159,6 @@ function followedBy(words: string): (value: RichText) => RichText {
     const tail: Inline = { kind: 'text', value: words, range: { start: end, end } };
     return [...value, tail];
   };
-}
-
-/** A field in capitals, as the published list sets every name, whatever the brief typed. */
-function capitals(value: RichText): RichText {
-  return value.map((inline) =>
-    inline.kind === 'text' ? { ...inline, value: inline.value.toLocaleUpperCase('pt-BR') } : inline,
-  );
 }
 
 /**

@@ -64,6 +64,25 @@ describe('approvedTable', () => {
     ]);
   });
 
+  it('sets an emphasised name in capitals too (TYTO-917)', () => {
+    const start = cursor;
+    const value: RichText = [
+      ...rich('ENDODONTIA\n1º | Ana '),
+      {
+        kind: 'bold',
+        children: [{ kind: 'text', value: 'beatriz', range: { start, end: start + 7 } }],
+        range: { start, end: start + 11 },
+      },
+    ];
+    const emphasised = slotTable(approvedTable(INK), {
+      text: value,
+      width: APPROVED.table.max,
+      measure: measureNothing,
+    });
+
+    expect(words(emphasised.draft, 'name')).toEqual(['ANA BEATRIZ']);
+  });
+
   it('heads the rows with their specialty', () => {
     expect(words(table.draft, 'specialty')).toEqual(['ENDODONTIA']);
   });

@@ -5,7 +5,7 @@ import { DEFAULT_METRICS, type FontMetrics, capOffset } from './cap-text.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 
 import type { Highlights } from './highlight.js';
-import type { FontRef, RichText, TemplateContext, TextRun } from '@tyto/core';
+import type { FontRef, Inline, RichText, TemplateContext, TextRun } from '@tyto/core';
 import type { NonEmpty, TextDraft, TextOptions } from '@tyto/core/template';
 
 /**
@@ -329,9 +329,25 @@ export function naturalWidth(
 /**
  * A brief's words in capitals, as Portuguese sets them (`ç` → `Ç`), whatever the brief typed.
  * Only the words change: emphasis, marks and line breaks stay where they were (TYTO-860).
+ *
+ * The words inside bold, italic and a mark are set in capitals too, at any depth, so a title
+ * with a highlighted word comes out in capitals whole (TYTO-917). A formula is left as typed:
+ * its letters are symbols, and `x` is not `X`.
  */
 export function capitals(value: RichText): RichText {
-  return value.map((inline) =>
-    inline.kind === 'text' ? { ...inline, value: inline.value.toLocaleUpperCase('pt-BR') } : inline,
-  );
+  return value.map(capitalInline);
+}
+
+function capitalInline(inline: Inline): Inline {
+  switch (inline.kind) {
+    case 'text':
+      return { ...inline, value: inline.value.toLocaleUpperCase('pt-BR') };
+    case 'bold':
+    case 'italic':
+    case 'mark':
+      return { ...inline, children: capitals(inline.children) };
+    case 'break':
+    case 'formula':
+      return inline;
+  }
 }
