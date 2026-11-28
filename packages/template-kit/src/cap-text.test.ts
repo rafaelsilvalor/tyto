@@ -4,9 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { at, block, inset, row, sized, stack } from './blocks.js';
 import { CAP_TEXT_PARAMETERS, DEFAULT_METRICS, capOffset, capText, plainRuns } from './cap-text.js';
 import { parameterValues } from './parameters.js';
+import { plain } from './rows.js';
 
 import type { Block } from './blocks.js';
-import type { TextRun } from '@tyto/core';
+import type { RichText, TemplateContext, TextRun } from '@tyto/core';
 import type { NodeDraft, TextDraft } from '@tyto/core/template';
 
 /**
@@ -174,6 +175,7 @@ describe('a text placed by its capitals', () => {
       lineHeight: 1,
       letterSpacing: 0,
       align: 'left',
+      estimatedAdvance: 0,
     });
     expect(capOffset(32, 1)).toBeCloseTo(32 * (ASCENT - CAP_HEIGHT), 12);
     expect(DEFAULT_METRICS).toEqual({ ascent: ASCENT, descent: DESCENT, capHeight: CAP_HEIGHT });
@@ -237,5 +239,125 @@ describe('the anchor through arrangements (ADR 0230 decision 2)', () => {
       baseline: 12 + small.anchor!.baseline,
       firstBaseline: 12 + small.anchor!.capTop + 10 * 0.709,
     });
+  });
+});
+
+/* ------------------------------------------- the line estimate, against its oracle -- */
+
+/**
+ * With nothing to measure, `capText` estimates the lines a width wraps the text into (TYTO-905).
+ *
+ * The oracle is `lineCount` and `ESTIMATED_ADVANCE` from tyto-template-news-da-semana at tag
+ * v0.3.0 (`src/template.ts`), verbatim. Template tests compile without faces, so this estimate
+ * is what decides their snapshots: the kit's must count what the template's counted.
+ */
+
+/** A glyph's advance, in em, for when nothing can be measured (a test, CI without the face). */
+const ESTIMATED_ADVANCE = 0.5;
+
+/**
+ * How many lines a text wraps to: measured when the context can, estimated otherwise from the
+ * characters a line of `width` holds, each line written counted apart.
+ */
+function lineCount(
+  context: TemplateContext,
+  node: NodeDraft,
+  written: readonly RichText[],
+  size: number,
+  width: number,
+): number {
+  const measured = node.kind === 'text' ? context.measure(node) : undefined;
+  if (measured !== undefined) return Math.max(1, measured.lines);
+  const perLine = Math.max(1, Math.floor(width / (size * ESTIMATED_ADVANCE)));
+  const count = written.reduce<number>((sum, line) => {
+    const characters = [...plain(line)].length;
+    return sum + Math.max(1, Math.ceil(characters / perLine));
+  }, 0);
+  return Math.max(1, count);
+}
+
+/* ------------------------------------------------------------------ end of the oracle -- */
+
+/** A context whose `measure` answers nothing, as a template test's does without faces. */
+const NOTHING_MEASURES = { measure: () => undefined } as unknown as TemplateContext;
+
+/** Characters to cut written lines from; the emoji is two UTF-16 units and one character. */
+const SOURCE = [...'ação notícia 🙂 '.repeat(40)];
+
+/** Written lines of these lengths, in characters. */
+const writtenOf = (lengths: readonly number[]): string[] =>
+  lengths.map((length, index) => SOURCE.slice(index, index + length).join(''));
+
+const CASES: readonly (readonly number[])[] = [
+  [0],
+  [1],
+  [39],
+  [40],
+  [41],
+  [12, 0, 88],
+  [79, 80, 81, 160, 161],
+  [5, 200, 3, 47],
+];
+
+describe('capText estimates the lines it wraps into when nothing measures', () => {
+  const style = { font: FACE, weight: 400, color: '#000000' } as const;
+
+  for (const size of [10, 23, 32, 38]) {
+    for (const width of [5, 100, 105, 333, 820]) {
+      it(`counts what news-da-semana v0.3.0 counted, at ${size} px in ${width} px`, () => {
+        for (const lengths of CASES) {
+          const written = writtenOf(lengths);
+          const runs = plainRuns(written.join('\n'), { ...style, size });
+          const area = { width, height: Infinity };
+          const node = text({ runs, box: { w: width } });
+          const expected = lineCount(
+            NOTHING_MEASURES,
+            node,
+            written.map((line) => [{ kind: 'text', value: line, range: { start: 0, end: 0 } }]),
+            size,
+            width,
+          );
+
+          const estimated = capText(runs, area, { size, estimatedAdvance: 0.5 });
+
+          expect({ lengths, lines: estimated.height / size }).toEqual({ lengths, lines: expected });
+        }
+      });
+    }
+  }
+
+  it('counts only the written lines at the schema default, as before', () => {
+    const written = writtenOf([200, 0, 41]);
+    const runs = plainRuns(written.join('\n'), { ...style, size: 10 });
+
+    expect(capText(runs, { width: 100, height: Infinity }, { size: 10 }).height).toBe(30);
+    expect(
+      capText(runs, { width: 100, height: Infinity }, { size: 10, estimatedAdvance: 0 }).height,
+    ).toBe(30);
+  });
+
+  it('does not wrap when the area has no width', () => {
+    const runs = plainRuns(writtenOf([200, 41]).join('\n'), { ...style, size: 10 });
+
+    expect(
+      capText(runs, { width: Infinity, height: Infinity }, { size: 10, estimatedAdvance: 0.5 })
+        .height,
+    ).toBe(20);
+  });
+
+  it('lets a measure, or the lines given, win over the estimate', () => {
+    const runs = plainRuns(writtenOf([200]).join('\n'), { ...style, size: 10 });
+    const area = { width: 100, height: Infinity };
+
+    expect(capText(runs, area, { size: 10, estimatedAdvance: 0.5 }).height).toBe(100);
+    expect(
+      capText(
+        runs,
+        area,
+        { size: 10, estimatedAdvance: 0.5 },
+        { measure: () => ({ lines: 2 }) as never },
+      ).height,
+    ).toBe(20);
+    expect(capText(runs, area, { size: 10, estimatedAdvance: 0.5 }, { lines: 3 }).height).toBe(30);
   });
 });

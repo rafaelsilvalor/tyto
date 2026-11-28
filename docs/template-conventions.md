@@ -101,7 +101,10 @@ each binds.
 `anchor` holds the top of the first line's capitals and the last line's baseline, the face's
 metrics passed as data (`DEFAULT_METRICS` when absent). Place it at the height the reference
 gives the capitals less `anchor.capTop`; `stack`, `row` and `inset` pass the anchor on, and a
-block with no words is read by its box's edges. A slot is read with `slotText`, `richTextOf`,
+block with no words is read by its box's edges. With nothing to measure, it counts the lines the
+runs write; given an `estimatedAdvance` above 0 and an area bounded in width, it wraps each
+written line instead, a line holding whole characters at that many em each (TYTO-905), so a
+template tested without faces needs no local line estimate. A slot is read with `slotText`, `richTextOf`,
 `slideRichLines` or `slotRichLines`, never with a local copy.
 
 **Shapes, rules, corner brackets, the "+" and the next-slide arrow are kit primitives**

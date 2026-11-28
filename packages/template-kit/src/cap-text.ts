@@ -68,6 +68,13 @@ export const CAP_TEXT_PARAMETERS = {
     choices: ['left', 'center', 'right'],
     description: 'Where each line sits across the block.',
   },
+  estimatedAdvance: {
+    kind: 'ratio',
+    default: 0,
+    min: 0,
+    description:
+      "A character's advance, in em, when nothing can measure the text; 0 counts only the lines the runs write.",
+  },
 } as const satisfies ParameterSchema;
 
 export type CapTextParameters = ValuesOf<typeof CAP_TEXT_PARAMETERS>;
@@ -78,8 +85,8 @@ export interface CapTextOptions {
   /** The face's metrics; {@link DEFAULT_METRICS} when absent. */
   readonly metrics?: FontMetrics;
   /**
-   * How many lines the text takes. Absent: measured when `measure` can, otherwise the lines the
-   * runs break into themselves.
+   * How many lines the text takes. Absent: measured when `measure` can, otherwise estimated
+   * (see {@link estimatedLines}).
    */
   readonly lines?: number;
   readonly measure?: Measure;
@@ -113,7 +120,10 @@ export function capText(
     lineHeight: values.lineHeight,
     letterSpacing: values.letterSpacing,
   });
-  const lines = options.lines ?? options.measure?.(node)?.lines ?? linesWritten(runs);
+  const lines =
+    options.lines ??
+    options.measure?.(node)?.lines ??
+    estimatedLines(runs, area.width, values.size, values.estimatedAdvance);
   const pitch = values.size * values.lineHeight;
   const capTop = capOffset(values.size, values.lineHeight, metrics);
   return {
@@ -126,9 +136,27 @@ export function capText(
   };
 }
 
-/** The lines the runs break into themselves: one more than their breaks. */
-function linesWritten(runs: readonly TextRun[]): number {
-  return runs.filter((each) => each.kind === 'break').length + 1;
+/**
+ * The lines the runs take when nothing measures them (TYTO-905). With no advance, or no width to
+ * wrap in, the lines they break into themselves: one more than their breaks. Otherwise a line
+ * holds whole characters — as many as `width` has room for at `advance` em each — and every
+ * written line wraps on its own, one line at least, as the hand-drawn templates estimated it.
+ * Only spans count characters; letter spacing is not counted.
+ */
+function estimatedLines(
+  runs: readonly TextRun[],
+  width: number,
+  size: number,
+  advance: number,
+): number {
+  const written = [0];
+  for (const each of runs) {
+    if (each.kind === 'break') written.push(0);
+    else if (each.kind === 'text') written[written.length - 1]! += [...each.text].length;
+  }
+  if (advance <= 0 || !Number.isFinite(width)) return written.length;
+  const perLine = Math.max(1, Math.floor(width / (size * advance)));
+  return written.reduce((sum, characters) => sum + Math.max(1, Math.ceil(characters / perLine)), 0);
 }
 
 /** The run style a plain capital-placed text is drawn in. */
