@@ -126,6 +126,11 @@ function psdLayer(layer: GuideLayer, pixels: RgbaPixels | undefined): Layer {
  * A full frame writes `texto`, `areas`, `arte` and `decoracao`; an `inline` canvas writes
  * `arte` alone, named by its width.
  *
+ * No text is written as text, so there is no text effect to approximate here: a run's box
+ * (ADR 0231) and its underline or line-through are in the `texto` raster, which the HTML
+ * exporter drew (TYTO-904; `guide-raster.test.ts` in `@tyto/pipeline` guards that path).
+ * Editable text layers would be the place a warning like export-svg's belongs.
+ *
  * Nothing is written when anything is missing: a guide without a layer the designer counts on
  * is worse than no guide, since it looks complete. A frame without `guide`, a painted layer
  * with no raster, pixels the host cannot supply or of the wrong size are each one diagnostic,
