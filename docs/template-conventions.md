@@ -233,6 +233,15 @@ area left with nothing in its flow takes none in its parent. `order: context.ord
 named children in the brief's order, as `blockColumn` does. `AREA_PARAMETERS` names its numbers
 and words, its own size included. `stackIn`, `rowIn` and `insetIn` are shortcuts over it.
 
+**An area draws its own box** (TYTO-913). `box: { fill, stroke, shadow }` gives the paints — a
+fill, an outline's paint, a shadow's colour — and the area's parameters give the numbers:
+`radius` as one number or `[tl, tr, br, bl]`, `strokeWidth` and `strokeAlign` (inside by default,
+so the outline stays within the area), and `shadowX`, `shadowY`, `shadowBlur` and `shadowSpread`
+(`paddedCard`'s defaults). The box is one rect at the area's final size, under its flow and its
+floats; corners that add up to more than a side are scaled together as CSS does. With no paint
+nothing is drawn, whatever the numbers say. A box with children is an area; a lone shape
+(a circle, a capsule, a dot) stays `shape`.
+
 ### A block's size and spacing come from the brief through the kit
 
 A template whose blocks sit in the kit's `blockColumn` takes the four block adjustments of the

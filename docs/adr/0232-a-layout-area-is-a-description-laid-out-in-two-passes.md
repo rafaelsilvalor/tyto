@@ -112,3 +112,25 @@ drafts are equal to the older code's (`arrangement.test.ts`, with sizes whose su
   absent (its share is split again among the others) cost one more build.
 - The shortcuts stay in the kit with their names and schemas; ADR 0230 decision 3's wrappers are
   unaffected.
+
+## Note of 2026-11-28 — the area's box (TYTO-913)
+
+The box decision 5 left a place for is drawn. Its numbers are parameters in `AREA_PARAMETERS`
+(four corner radii, `strokeWidth`, `strokeAlign`, `shadowX`, `shadowY`, `shadowBlur`,
+`shadowSpread`); its paints — `box: { fill, stroke, shadow }` — are the template's and stay out of
+the schema, which has no paint kind (ADR 0224 decision 2), as `paddedCard` keeps its paints apart.
+It is one core `rect` at the area's final size, first in the area's group, with no id of its own,
+so `frame()` derives one from its place. With no paint it is not drawn, and the draft is the one
+TYTO-912 produced. Corners whose sum on a side exceeds that side are scaled by one factor, as
+CSS's "overlapping curves" rule does, so the scene carries the radii every exporter draws.
+
+How it relates to the older pieces:
+
+- **`paddedCard`** is an area with padding and a box (fill and shadow, one radius). It stays as it
+  is, byte for byte; moving it onto the area is a later card's choice.
+- **`shape`** stays the leaf for a shape with no children — a circle, a capsule, a dot, a rounded
+  rectangle on its own. The area's box has no circle or capsule mode: a box is the area's edges.
+- **A band drawn by hand with a core `rect`** (the informativo's band body, TYTO-909) is an area
+  with a box. Measured on 2026-11-28 in the system Chrome on the informativo's example brief, the
+  four frames drawn with the band body as an area box differ from the `rect(` version by 0 of
+  1,458,000 px each.
