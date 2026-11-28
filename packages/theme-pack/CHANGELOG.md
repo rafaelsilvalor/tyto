@@ -1,5 +1,12 @@
 # @tyto/theme-pack
 
+## 0.1.41
+
+### Patch Changes
+
+- Updated dependencies [f2391aa]
+  - @tyto/plugin-api@0.33.0
+
 ## 0.1.40
 
 ### Patch Changes

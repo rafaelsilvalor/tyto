@@ -1,5 +1,26 @@
 # @tyto/desktop
 
+## 0.29.18
+
+### Patch Changes
+
+- Updated dependencies [f2391aa]
+  - @tyto/core@0.61.0
+  - @tyto/plugin-api@0.33.0
+  - @tyto/templates@1.3.22
+  - @tyto/brief-lang@0.12.13
+  - @tyto/command-line@0.12.18
+  - @tyto/editor@0.23.4
+  - @tyto/export-html@0.9.1
+  - @tyto/export-svg@2.1.19
+  - @tyto/fonts@0.5.0
+  - @tyto/google-fonts@0.1.41
+  - @tyto/io@5.14.7
+  - @tyto/pipeline@0.13.9
+  - @tyto/recipe@0.14.9
+  - @tyto/template-lang@0.8.38
+  - @tyto/theme-pack@0.1.41
+
 ## 0.29.17
 
 ### Patch Changes

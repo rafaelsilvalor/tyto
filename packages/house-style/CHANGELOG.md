@@ -1,5 +1,20 @@
 # @tyto/house-style
 
+## 0.9.6
+
+### Patch Changes
+
+- a599b44: `capitals` sets the words inside bold, italic and a mark in capitals too, at any depth, so a capitalised title with a highlighted word no longer comes out in mixed case; a formula and a line break stay as typed (TYTO-917). The azul approved list now uses the kit's `capitals` instead of its own copy, so an emphasised name is set in capitals as well; names without emphasis draw the same bytes.
+- Updated dependencies [d8500c5]
+- Updated dependencies [a599b44]
+- Updated dependencies [e4a8368]
+- Updated dependencies [f2391aa]
+- Updated dependencies [21cb2f9]
+- Updated dependencies [59434d4]
+- Updated dependencies [a43f1bc]
+  - @tyto/template-kit@0.29.0
+  - @tyto/core@0.61.0
+
 ## 0.9.5
 
 ### Patch Changes
