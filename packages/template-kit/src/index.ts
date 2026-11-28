@@ -62,6 +62,7 @@ export {
 
 export {
   AREA_PARAMETERS,
+  type AreaBox,
   type AreaChild,
   type AreaDescription,
   type AreaItem,
@@ -72,8 +73,10 @@ export {
   type FloatAnchor,
   type AreaSize,
   type Leaf,
+  type Radius,
   area,
   areaIn,
+  clampedRadii,
 } from './area.js';
 
 export {

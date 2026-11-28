@@ -1,9 +1,11 @@
-import type { GroupDraft, NodeDraft } from '@tyto/core/template';
-import { group } from '@tyto/core/template';
+import type { GroupDraft, NodeDraft, RectDraft } from '@tyto/core/template';
+import { group, rect } from '@tyto/core/template';
 
 import type { Anchor, Block, Padding } from './blocks.js';
 import { columnOrder } from './order.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
+
+import type { Color, Paint } from '@tyto/core';
 
 /**
  * The layout area (TYTO-912, ADR 0232): one piece that groups children, sets the gaps, the
@@ -22,8 +24,8 @@ import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from 
  *
  * ## The seams left for the cards after this one
  *
- * The draft is a group of the flow's children followed by the floats: a box the area draws
- * (TYTO-913) goes first, under both. `flow` is the one place a grid or a wrapping row enters
+ * The draft is a group of the flow's children followed by the floats; the box the area draws
+ * (TYTO-913, {@link AreaBox}) goes first, under both. `flow` is the one place a grid or a wrapping row enters
  * (TYTO-914), and `children` is a plain list a repeat over a brief list can produce (TYTO-915).
  */
 
@@ -212,6 +214,55 @@ export const AREA_PARAMETERS = {
     description:
       'Whether an area with no child in its flow takes no room and no gap in its parent.',
   },
+  radiusTopLeft: {
+    kind: 'length',
+    default: 0,
+    min: 0,
+    description: "The box's top-left corner, in px (TYTO-913).",
+  },
+  radiusTopRight: {
+    kind: 'length',
+    default: 0,
+    min: 0,
+    description: "The box's top-right corner, in px.",
+  },
+  radiusBottomRight: {
+    kind: 'length',
+    default: 0,
+    min: 0,
+    description: "The box's bottom-right corner, in px.",
+  },
+  radiusBottomLeft: {
+    kind: 'length',
+    default: 0,
+    min: 0,
+    description: "The box's bottom-left corner, in px.",
+  },
+  strokeWidth: {
+    kind: 'length',
+    default: 1,
+    min: 0,
+    description: "The box's outline width, in px, when the box has a stroke paint.",
+  },
+  strokeAlign: {
+    kind: 'choice',
+    default: 'inside',
+    choices: ['inside', 'center', 'outside'],
+    description: "Where the outline runs on the box's edge; inside keeps it within the area.",
+  },
+  shadowX: { kind: 'length', default: 0, description: "The shadow's offset to the right, in px." },
+  shadowY: { kind: 'length', default: 4, description: "The shadow's offset down, in px." },
+  shadowBlur: {
+    kind: 'length',
+    default: 8,
+    min: 0,
+    description: "The shadow's blur, a standard deviation in px.",
+  },
+  shadowSpread: {
+    kind: 'length',
+    default: 0,
+    description: 'How much wider than the box the shadow is on every side, in px.',
+  },
 } as const satisfies ParameterSchema;
 
 export type AreaParameters = ValuesOf<typeof AREA_PARAMETERS>;
@@ -274,11 +325,33 @@ export interface AreaSlot {
 /** A child as written: an item, a slot around one, or nothing (an absent optional child). */
 export type AreaChild = AreaItem | AreaSlot | undefined | null | false;
 
+/**
+ * The paints of the box an area draws behind its children (TYTO-913): its fill, its outline's
+ * paint and its shadow's colour. Geometry in, colour out: the numbers — the corners, the
+ * outline's width and side, the shadow's offset, blur and spread — are the area's parameters,
+ * and the paints are the template's, so they stay out of the schema (ADR 0224 decision 2 has no
+ * paint kind).
+ *
+ * The box is drawn only when at least one paint is given. Radius, stroke and shadow numbers
+ * with no paint draw nothing and emit no diagnostic: a default is not a request for a box. The
+ * stroke numbers take effect with `stroke`, the shadow numbers with `shadow`.
+ */
+export interface AreaBox {
+  readonly fill?: Paint;
+  readonly stroke?: Paint;
+  readonly shadow?: Color;
+}
+
+/** Four corners in CSS order: top-left, top-right, bottom-right, bottom-left. */
+export type Radius = number | readonly [number, number, number, number];
+
 /** An area not yet laid out: what {@link area} returns and {@link areaIn} lays out. */
 export interface AreaDescription {
   readonly kind: 'area';
   readonly name?: string;
   readonly parameters: AreaParameters;
+  /** The paints of the box drawn behind the children; absent, no box. */
+  readonly box?: AreaBox;
   /** The brief's order (`context.order`); absent keeps the children in source order. */
   readonly order?: readonly { readonly name: string }[] | undefined;
   readonly children: readonly AreaChild[];
@@ -297,12 +370,19 @@ export interface AreaOptions extends Partial<
     | 'paddingRight'
     | 'paddingBottom'
     | 'paddingLeft'
+    | 'radiusTopLeft'
+    | 'radiusTopRight'
+    | 'radiusBottomRight'
+    | 'radiusBottomLeft'
   >
 > {
   readonly name?: string;
   readonly width?: AreaSize;
   readonly height?: AreaSize;
   readonly padding?: Padding;
+  /** The box's corners: one radius for all four, or `[tl, tr, br, bl]` like CSS. */
+  readonly radius?: Radius;
+  readonly box?: AreaBox;
   readonly order?: readonly { readonly name: string }[] | undefined;
   readonly children: readonly AreaChild[];
 }
@@ -331,14 +411,27 @@ function paddingValues(padding: Padding | undefined): Partial<AreaParameters> {
   return { paddingTop: top, paddingRight: right, paddingBottom: bottom, paddingLeft: left };
 }
 
+function radiusValues(radius: Radius | undefined): Partial<AreaParameters> {
+  if (radius === undefined) return {};
+  const [topLeft, topRight, bottomRight, bottomLeft] =
+    typeof radius === 'number' ? [radius, radius, radius, radius] : radius;
+  return {
+    radiusTopLeft: topLeft,
+    radiusTopRight: topRight,
+    radiusBottomRight: bottomRight,
+    radiusBottomLeft: bottomLeft,
+  };
+}
+
 /** An area, described: nothing is measured or drawn until {@link areaIn} offers it room. */
 export function area(options: AreaOptions): AreaDescription {
-  const { name, width, height, padding, order, children, ...scalars } = options;
+  const { name, width, height, padding, radius, box, order, children, ...scalars } = options;
   const across = sizeValues(width);
   const down = sizeValues(height);
   const given: Partial<AreaParameters> = {
     ...scalars,
     ...paddingValues(padding),
+    ...radiusValues(radius),
     ...(across.mode === undefined ? {} : { widthMode: across.mode }),
     ...(across.length === undefined ? {} : { width: across.length }),
     ...(across.weight === undefined ? {} : { widthWeight: across.weight }),
@@ -350,6 +443,7 @@ export function area(options: AreaOptions): AreaDescription {
     kind: 'area',
     ...(name === undefined ? {} : { name }),
     parameters: parameterValues(AREA_PARAMETERS, given),
+    ...(box === undefined ? {} : { box }),
     ...(order === undefined ? {} : { order }),
     children,
   };
@@ -720,6 +814,8 @@ function layOut(
   }
 
   const [width, height] = column ? [ownCross, ownMain] : [ownMain, ownCross];
+  const box = boxOf(description, width, height);
+  if (box !== undefined) drafts.unshift(box);
   for (const entry of floating) {
     const item = build(entry.item, { width, height }, HUG, HUG);
     if (item === undefined) continue;
@@ -738,6 +834,86 @@ function layOut(
     ...anchorAcross(blocks, tops),
     overflow: Math.max(overrun(contentOuter, limit), overrun(ownMain, mainRoom)),
   };
+}
+
+/**
+ * The corners as CSS draws them: when two corners on one side add up to more than that side,
+ * every radius is scaled by one factor — the smallest side ÷ sum over the four sides — so the
+ * shape keeps its proportions (CSS Backgrounds and Borders 3, "Overlapping Curves"). Clamped
+ * here rather than left to each exporter, so the scene carries the radii that are drawn.
+ */
+export function clampedRadii(
+  radii: readonly [number, number, number, number],
+  width: number,
+  height: number,
+): [number, number, number, number] {
+  const [topLeft, topRight, bottomRight, bottomLeft] = radii;
+  const sides: readonly (readonly [number, number])[] = [
+    [width, topLeft + topRight],
+    [width, bottomLeft + bottomRight],
+    [height, topLeft + bottomLeft],
+    [height, topRight + bottomRight],
+  ];
+  const factor = sides.reduce(
+    (least, [length, sum]) => (sum > length ? Math.min(least, length / sum) : least),
+    1,
+  );
+  return factor < 1
+    ? [topLeft * factor, topRight * factor, bottomRight * factor, bottomLeft * factor]
+    : [topLeft, topRight, bottomRight, bottomLeft];
+}
+
+/**
+ * The box an area draws at its final size, under its flow and its floats (ADR 0232 decision 5),
+ * or nothing when the description gives no paint. It carries no id: `frame()` derives one from
+ * its place in the area's group, as it does for the group itself, so two unnamed areas never
+ * share one.
+ */
+function boxOf(description: AreaDescription, width: number, height: number): RectDraft | undefined {
+  const box = description.box;
+  if (box === undefined) return undefined;
+  if (box.fill === undefined && box.stroke === undefined && box.shadow === undefined) {
+    return undefined;
+  }
+  const parameters = description.parameters;
+  return rect({
+    name: `${description.name ?? 'area'}-box`,
+    size: { w: width, h: height },
+    radius: clampedRadii(
+      [
+        parameters.radiusTopLeft,
+        parameters.radiusTopRight,
+        parameters.radiusBottomRight,
+        parameters.radiusBottomLeft,
+      ],
+      width,
+      height,
+    ),
+    ...(box.fill === undefined ? {} : { fill: box.fill }),
+    ...(box.stroke === undefined
+      ? {}
+      : {
+          stroke: {
+            paint: box.stroke,
+            width: parameters.strokeWidth,
+            align: parameters.strokeAlign,
+          },
+        }),
+    ...(box.shadow === undefined
+      ? {}
+      : {
+          effects: [
+            {
+              kind: 'shadow' as const,
+              x: parameters.shadowX,
+              y: parameters.shadowY,
+              blur: parameters.shadowBlur,
+              spread: parameters.shadowSpread,
+              color: box.shadow,
+            },
+          ],
+        }),
+  });
 }
 
 /** A block's anchor along the flow: its words' in a column, its box's edges in a row. */
