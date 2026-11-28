@@ -67,8 +67,10 @@ export {
   type AreaChild,
   type AreaDescription,
   type AreaItem,
+  type AreaLayoutOptions,
   type AreaOptions,
   type AreaParameters,
+  type AreaRepeat,
   type AreaSlot,
   type Float,
   type FloatAnchor,
@@ -77,6 +79,9 @@ export {
   type Radius,
   area,
   areaIn,
+  GUIDE_OUTLINE,
+  type RepeatedChild,
+  repeat,
   clampedRadii,
 } from './area.js';
 
