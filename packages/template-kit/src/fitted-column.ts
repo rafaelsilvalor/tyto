@@ -3,7 +3,7 @@ import { group } from '@tyto/core/template';
 import { type Block, block } from './blocks.js';
 import { FIT_TEXT_PARAMETERS, fitSizes } from './fit-text.js';
 import { type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
-import { ORPHAN_LIMITS, reportOrphan, settle, spaceByWeight } from './rhythm.js';
+import { ORPHAN_LIMITS, orphanOf, reportOrphan, settle, spaceByWeight } from './rhythm.js';
 
 import type { Measure } from './text.js';
 import type { TemplateContext, TextRun } from '@tyto/core';
@@ -14,10 +14,19 @@ import type { NodeDraft } from '@tyto/core/template';
  * floor (TYTO-889, ADR 0224 decision 2): questao-estrategica's `fitStack`, as a kit arrangement.
  *
  * The caller builds its pieces at a trial setting (`stackAt`); this tries sizes from the ceiling
- * down, spaces each try by weight (`spaceByWeight`), and keeps the first whose smallest gap unit
- * is at least `gapFloor`. Then the text the column is fitted by is settled for an orphan, and each
- * extra (a text that follows its size, as a question's options follow its statement) by a break
- * or its letter spacing alone. When not even the floor fits, the floor, reported as an overflow.
+ * down, spaces each try by weight (`spaceByWeight`), and keeps the first that fits: its pieces
+ * run nowhere past the room and its gap unit is at least `gapFloor` (TYTO-916: the spacing reads
+ * a room too small as a unit of 0, so at a `gapFloor` of 0 the unit alone accepted every size).
+ * Then the text the column is fitted by is settled for an orphan, and each extra (a text that
+ * follows its size, as a question's options follow its statement) by a break or its letter
+ * spacing alone.
+ *
+ * When not even the floor fits, the floor is drawn as it is, unsettled, and reported as an
+ * overflow of the room it lacks to fit by the same rule: `gapFloor × Σweights − free`, where
+ * `free` is the room's height less the pieces', negative when they run past it. At a `gapFloor`
+ * of 0 that is how far the pieces run past the room; while they stay inside it, it is how far
+ * the gaps fall short of the floor. An orphan the floor's text or an extra still ends on is
+ * reported too, though nothing was moved to clear it.
  */
 
 /** One piece of the column: how tall it is, and its nodes once its top is known. */
@@ -110,7 +119,8 @@ export function fittedColumn(
       heights,
       weights: stacked.weights,
     });
-    return { stacked, spaced, fits: spaced.unit >= values.gapFloor };
+    // The unit is clamped at 0 for placing; whether the pieces fit is the overrun's to say.
+    return { stacked, spaced, fits: spaced.overflow === 0 && spaced.unit >= values.gapFloor };
   };
   const plainAt = (size: number): ColumnTuning => ({ size, letterSpacing: 0, extras: [] });
   const drawn = (tuning: ColumnTuning, stacked: ColumnStack, tops: readonly number[]) => ({
@@ -130,10 +140,12 @@ export function fittedColumn(
     const tuning = plainAt(values.floor);
     const arranged = arrange(tuning);
     const weight = arranged.stacked.weights.reduce((sum, each) => sum + each, 0);
-    report({
-      code: 'W_TEMPLATE_OVERFLOW',
-      overflow: (values.gapFloor - arranged.spaced.unit) * weight,
-    });
+    const used = arranged.stacked.pieces.reduce((sum, piece) => sum + piece.height, 0);
+    const free = room.bottom - room.top - used;
+    report({ code: 'W_TEMPLATE_OVERFLOW', overflow: values.gapFloor * weight - free });
+    // Read, not settled: the floor stays drawn as it is (TYTO-894), its orphans only reported.
+    const texts = [arranged.stacked.text, ...arranged.stacked.extras.map((extra) => extra.text)];
+    for (const read of texts) reportOrphan(report, orphanIn(read, measure));
     return drawn(tuning, arranged.stacked, arranged.spaced.tops);
   }
 
@@ -178,4 +190,11 @@ export function fittedColumn(
   for (const word of orphans) reportOrphan(report, word);
   const arranged = arrange(tuning);
   return drawn(tuning, arranged.stacked, arranged.spaced.tops);
+}
+
+/** The word `text` ends a paragraph on alone, as `measure` lays it; none when it cannot tell. */
+function orphanIn(text: Parameters<Measure>[0] | undefined, measure: Measure): string | undefined {
+  if (text === undefined) return undefined;
+  const measured = measure(text);
+  return measured === undefined ? undefined : orphanOf(text.runs, measured.runs);
 }

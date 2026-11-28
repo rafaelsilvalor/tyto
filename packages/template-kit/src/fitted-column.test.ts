@@ -255,13 +255,28 @@ const CASES: readonly [string, string, string, number][] = [
   ['settles the statement’s orphan', 'aaaaaaaaaa bbbbbbbbbb ccc dd', 'Opções curtas', 200],
   ['settles an option’s orphan', 'Qual é o prazo?', 'aaaaaaaaaa bbbbbbbbbb ccc dd', 200],
   ['shrinks a word that cannot move', 'aaaaaaaaaaaaaaaaaaaaaaaaa b', 'Opções', 200],
-  [
-    'overflows at the floor',
-    'Texto muito longo '.repeat(30),
-    'Alternativas igualmente longas '.repeat(10),
-    500,
-  ],
 ];
+
+/** A slide too long for the room even at the floor, as questao-estrategica never meets one. */
+const OVERFLOWING = [
+  'Texto muito longo '.repeat(30),
+  'Alternativas igualmente longas '.repeat(10),
+  500,
+] as const;
+
+/** A column of one block `height` tall under a gap of weight 1 and over one of weight `under`. */
+function blockOf(height: (size: number) => number, under = 1) {
+  return (tuning: Tuning): Stacked => ({
+    pieces: [
+      {
+        height: height(tuning.size),
+        place: (top) => [rect({ name: 'bloco', size: { w: 10, h: 10 }, transform: { y: top } })],
+      },
+    ],
+    weights: [1, under],
+    extras: [],
+  });
+}
 
 describe('the fitted column', () => {
   it.each(CASES)(
@@ -273,6 +288,82 @@ describe('the fitted column', () => {
       expect([kit.width, kit.height]).toEqual([ROOM.width, ROOM.bottom]);
     },
   );
+
+  it('draws questao-estrategica’s stack when it overflows at the floor, and reports more', () => {
+    const { oracle, oracleReports, kit, kitReports } = both(...OVERFLOWING);
+    expect((kit.draft as GroupDraft).children).toEqual(oracle);
+    expect(kit.tuning).toEqual({ size: 32, letterSpacing: 0, extras: [] });
+    // The oracle reports the gaps' shortfall with the unit clamped at 0: 20 × 5 = 100.
+    expect(oracleReports).toEqual([{ code: 'W_TEMPLATE_OVERFLOW', overflow: 100 }]);
+    const stacked = stackOf(...OVERFLOWING)(kit.tuning);
+    const used = stacked.pieces.reduce((sum, piece) => sum + piece.height, 0);
+    const overrun = used - (ROOM.bottom - ROOM.top);
+    expect(overrun).toBeGreaterThan(0);
+    expect(kitReports).toContainEqual({ code: 'W_TEMPLATE_OVERFLOW', overflow: 100 + overrun });
+  });
+
+  it('fits no size whose pieces run past the room, at a gap floor of 0', () => {
+    // 10 × size tall in 900 px: 90 is the largest that does not run past the room.
+    const reports: unknown[] = [];
+    const kit = fittedColumn(
+      blockOf((size) => 10 * size),
+      ROOM,
+      { floor: 10, ceiling: 100, start: 'whole', floorLast: 'on-step', gapFloor: 0 },
+      { measure, report: (problem) => reports.push(problem) },
+    );
+    expect(kit.tuning.size).toBe(90);
+    expect(reports).toEqual([]);
+  });
+
+  it('reports how far the pieces run past the room, at a gap floor of 0', () => {
+    const reports: unknown[] = [];
+    const kit = fittedColumn(
+      blockOf((size) => 10 * size + 137),
+      ROOM,
+      { floor: 80, ceiling: 100, start: 'whole', floorLast: 'on-step', gapFloor: 0 },
+      { measure, report: (problem) => reports.push(problem) },
+    );
+    // At the floor: 937 px of block in a room of 900.
+    expect(kit.tuning.size).toBe(80);
+    expect(reports).toEqual([{ code: 'W_TEMPLATE_OVERFLOW', overflow: 37 }]);
+  });
+
+  it('reports the room the gaps lack at the floor, past the room or inside it', () => {
+    const at = (height: number) => {
+      const reports: unknown[] = [];
+      fittedColumn(
+        blockOf(() => height, 3),
+        ROOM,
+        { floor: 10, ceiling: 10, gapFloor: 20 },
+        { measure, report: (problem) => reports.push(problem) },
+      );
+      return reports;
+    };
+    // Gaps of weight 1 + 3 at a floor of 20 need 80 px over the block's height.
+    expect(at(950)).toEqual([{ code: 'W_TEMPLATE_OVERFLOW', overflow: 130 }]);
+    expect(at(850)).toEqual([{ code: 'W_TEMPLATE_OVERFLOW', overflow: 30 }]);
+    expect(at(820)).toEqual([]);
+  });
+
+  it('reports an orphan the overflowing floor leaves, and moves nothing to clear it', () => {
+    // At 32 px a character is 17.6 px and 51 fit the 900 px box: the 52nd wraps the last word.
+    const lonely = `${'palavras '.repeat(5)}sozinha`;
+    const reports: unknown[] = [];
+    const kit = fittedColumn(
+      stackOf(lonely, lonely, 2000),
+      ROOM,
+      { floor: 32, ceiling: 40, gapFloor: 20, orphanShrink: 0.08, orphanTracking: 0.01 },
+      { measure, report: (problem) => reports.push(problem) },
+    );
+    expect(kit.tuning).toEqual({ size: 32, letterSpacing: 0, extras: [] });
+    const orphans = reports.filter(
+      (problem) => (problem as { code: string }).code === 'W_TEMPLATE_ORPHAN',
+    );
+    expect(orphans).toEqual([
+      { code: 'W_TEMPLATE_ORPHAN', word: 'sozinha' },
+      { code: 'W_TEMPLATE_ORPHAN', word: 'sozinha' },
+    ]);
+  });
 
   it('keeps a size whose gap is exactly the floor, as questao-estrategica does', () => {
     // One piece 10 × size tall in 900 px, weights 1 and 1: the unit is (900 − 10 × size) / 2,

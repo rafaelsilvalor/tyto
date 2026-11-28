@@ -142,9 +142,13 @@ always or only on a step, `step` 0 for continuous), and a policy says what fits:
 `fill` (the area's width and height, with a line cap and the written lines kept first) or
 `balance` (the kit's `balance`, with the caller's `functionWords`). When even the floor does not
 fit, the floor, reported as an overflow. A template keeps its own step rule to keep its sizes.
-A column of pieces built at a trial size is `fittedColumn`: the largest size at which every
-gap of `spaceByWeight` stays above `gapFloor`, then the text it is fitted by, and each extra that
-follows its size, settled for an orphan through `settle`.
+A column of pieces built at a trial size is `fittedColumn`: the largest size at which the pieces
+run nowhere past the room and every gap of `spaceByWeight` stays above `gapFloor`, then the text
+it is fitted by, and each extra that follows its size, settled for an orphan through `settle`.
+When even the floor does not fit, the floor is drawn unsettled and the overflow reported is the
+room it lacks to fit by that rule, `gapFloor × Σweights − free` with `free` negative past the
+room: at a `gapFloor` of 0, how far the pieces run past it (TYTO-916). An orphan the floor's text
+or an extra ends on is still reported, though nothing moves to clear it.
 
 **A slide's role is `roleOf`** (TYTO-552): the template lists its role flags in precedence order
 and the default, and, when a bare flag carries a slide on from the one before (`{continua}`),
