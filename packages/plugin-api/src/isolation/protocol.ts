@@ -78,10 +78,12 @@ import {
  * since a template may report `W_TEMPLATE_LOW_CONTRAST`, a code the strict report schema of a
  * host on 30 would refuse with the whole answer (ADR 0058, TYTO-837); 32 since a brand kit may
  * carry a `pattern`, a field the strict kit schema of a host or guest on 31 would refuse (ADR
- * 0228, TYTO-842). The number is the host's and its own guest bootstrap's: a plugin's code
- * carries none, so a plugin built before 32 runs on 32 unchanged.
+ * 0228, TYTO-842); 33 since a template call may carry the brief's own `colors` and a template
+ * may report `W_TEMPLATE_MARK_UNKNOWN`, a field the strict call schema of a guest on 32 and a
+ * code the strict report schema of a host on 32 would refuse (ADR 0233, TYTO-911). The number is the host's and its own guest bootstrap's: a plugin's code
+ * carries none, so a plugin built before 33 runs on 33 unchanged.
  */
-export const RPC_PROTOCOL_VERSION = 32;
+export const RPC_PROTOCOL_VERSION = 33;
 
 const protocol = z.literal(RPC_PROTOCOL_VERSION);
 

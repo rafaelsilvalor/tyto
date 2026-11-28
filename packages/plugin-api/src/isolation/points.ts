@@ -5,6 +5,7 @@ import {
   type Inline,
   type TemplateReport,
   FILE_PATH_LIMIT,
+  MARK_WORD_LIMIT,
   ORPHAN_WORD_LIMIT,
   artworkSchema,
   assetRefSchema,
@@ -184,6 +185,15 @@ const expandedDirectiveSchema = z.strictObject({
 const exportFrameOptionsSchema = z.strictObject({ textAsPaths: z.boolean().optional() });
 
 /**
+ * A hex colour as a declared value takes it (ADR 0153): the two colours of a contrast report,
+ * and each of the brief's own colours in a call (ADR 0233).
+ */
+const REPORT_HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/u;
+
+/** A mark's key or value as the brief grammar writes one (`MarkValue`): `cor`, `destaque-2`. */
+const MARK_NAME = /^[a-zA-Z0-9_-]+$/u;
+
+/**
  * A `TemplateCall`: the context a template is built with, less `measure`, `report` and
  * `files`, which the guest rebuilds (ADR 0048, 0058, 0062). `slots` is Tyto's own `ResolvedSlot` record, checked for being one;
  * its shape is the host's to guarantee, and nothing a plugin wrote produced it.
@@ -226,6 +236,8 @@ const templateCallSchema = z.strictObject({
   values: z
     .record(z.string(), z.union([z.string(), z.number(), manifestFaceSchema, assetRefSchema]))
     .optional(),
+  // The brief's own colours, name to hex (ADR 0233), checked by the host's `resolve`.
+  colors: z.record(z.string().regex(MARK_NAME), z.string().regex(REPORT_HEX)).optional(),
 });
 
 /**
@@ -235,8 +247,6 @@ const templateCallSchema = z.strictObject({
  * The host writes the diagnostic, so a plugin cannot put an error, a message or a range of its
  * choosing into the author's run.
  */
-/** A hex colour as a declared value takes it (ADR 0153): the two colours of a contrast report. */
-const REPORT_HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/u;
 
 const templateReportSchema = z.discriminatedUnion('code', [
   z.strictObject({ code: z.literal('W_TEMPLATE_OVERFLOW'), overflow: z.number().nonnegative() }),
@@ -254,6 +264,11 @@ const templateReportSchema = z.discriminatedUnion('code', [
     background: z.string().regex(REPORT_HEX),
     // The WCAG 2 ratio is 1 to 21 by definition (TYTO-837).
     ratio: z.number().min(1).max(21),
+  }),
+  z.strictObject({
+    code: z.literal('W_TEMPLATE_MARK_UNKNOWN'),
+    family: z.string().min(1).max(MARK_WORD_LIMIT).regex(MARK_NAME),
+    name: z.string().min(1).max(MARK_WORD_LIMIT).regex(MARK_NAME),
   }),
 ]);
 

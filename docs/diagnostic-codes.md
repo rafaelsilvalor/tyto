@@ -153,8 +153,10 @@ non-zero.
 | `W_TEMPLATE_ORPHAN` | warning | no | A paragraph of an artwork ends on a line holding a single word in one format. |
 | `W_TEMPLATE_FILE_MISSING` | warning | no | A file an artwork's template draws with is not in the template's folder in one format. |
 | `W_TEMPLATE_LOW_CONTRAST` | warning | no | Two colours an artwork draws text in have too little contrast to read well. |
+| `W_TEMPLATE_MARK_UNKNOWN` | warning | no | A colour mark names a colour neither the template nor the brief's `colors` defines. |
 | `W_EXTERNAL_ART_MISSING` | warning | no | A slot whose art is painted outside Tyto has no file yet, and an outlined box stands in for it (ADR 0220). |
 | `W_TEMPLATE_VALUE_UNKNOWN` | warning | no | A configuration sets a value the template does not declare configurable. |
+| `W_BRIEF_COLOR_INVALID` | warning | no | An entry of a brief's `colors` is not a colour name and a hex colour. |
 | `W_TEMPLATE_VALUE_INVALID` | warning | no | A configuration or a brief's frontmatter sets a declared value to one of the wrong kind or outside its limits. |
 | `E_TEMPLATE_ALIAS_TAKEN` | error | no | A plugin file gives a configuration an alias that is a template's name. |
 | `W_CONFIGURATION_BRIEF_INVALID` | warning | no | A configuration's brief block sets something the template cannot take. |
@@ -3073,6 +3075,20 @@ Artwork '{artwork}' in format '{format}': '{foreground}' on '{background}' has a
 
 Parameters: `artwork`, `format`, `foreground`, `background`, `ratio`, `template`
 
+### `W_TEMPLATE_MARK_UNKNOWN`
+
+**Severity:** warning · **Fatal:** no · **Spec:** `docs/adr/0233-a-brief-may-name-its-own-colours.md`
+
+A colour mark names a colour neither the template nor the brief's `colors` defines.
+
+The text is still drawn, in the style around it, as an unmapped mark always was (ADR 0013).
+
+```
+Artwork '{artwork}' in format '{format}': mark '{family}:{name}' names a colour neither template '{template}' nor the brief's colors defines; the text keeps the colour around it.
+```
+
+Parameters: `artwork`, `format`, `family`, `name`, `template`
+
 ### `W_EXTERNAL_ART_MISSING`
 
 **Severity:** warning · **Fatal:** no · **Spec:** `docs/adr/0220-a-slot-may-declare-art-painted-outside-tyto.md`
@@ -3100,6 +3116,20 @@ Template '{template}' declares no configurable value '{name}'; the setting is ig
 ```
 
 Parameters: `template`, `name`
+
+### `W_BRIEF_COLOR_INVALID`
+
+**Severity:** warning · **Fatal:** no · **Spec:** `docs/adr/0233-a-brief-may-name-its-own-colours.md`
+
+An entry of a brief's `colors` is not a colour name and a hex colour.
+
+A refused entry costs that entry alone; a warning never replaces a value (ADR 0013).
+
+```
+Colour '{name}' in the brief's colors {problem}; it is ignored.
+```
+
+Parameters: `name`, `problem`
 
 ### `W_TEMPLATE_VALUE_INVALID`
 

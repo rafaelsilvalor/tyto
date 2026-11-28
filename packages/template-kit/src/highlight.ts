@@ -103,16 +103,59 @@ function markStyle(spec: HighlightSpec, key: string, value: string): Partial<Run
   }
 }
 
+/**
+ * Told of a mark the highlights map nothing to, in a family that names colours (ADR 0233).
+ * Kept apart from the spec, which is data, and carried through `with`.
+ */
+type UnknownMark = (family: string, name: string) => void;
+
 /** A template's highlights from a spec. `highlights({})` is the house default: bold at 700. */
-export function highlights(spec: HighlightSpec): Highlights {
+export function highlights(spec: HighlightSpec, unknown?: UnknownMark): Highlights {
   return {
     spec,
     options: {
       bold: { weight: HIGHLIGHT_WEIGHT, ...spec.bold },
       italic: spec.italic ?? {},
-      mark: (key, value) => markStyle(spec, key, value),
+      mark: (key, value) => {
+        const style = markStyle(spec, key, value);
+        if (style === undefined && unknown !== undefined && namesColors(spec.marks?.[key])) {
+          unknown(key, value);
+        }
+        return style;
+      },
     },
-    with: (override) => highlights(merge(spec, override)),
+    with: (override) => highlights(merge(spec, override), unknown),
+  };
+}
+
+/** A family whose names set a colour: `cor`, where `{cor:destaque}` is a colour, not a size. */
+function namesColors(family: MarkFamily | undefined): boolean {
+  return (
+    family !== undefined && Object.values(family.values).some((style) => style.color !== undefined)
+  );
+}
+
+/**
+ * The marks each context has already reported, so a name written ten times, or read by the
+ * title's highlights and the body's, is one warning per call and not one per run.
+ */
+const reportedMarks = new WeakMap<object, Set<string>>();
+
+function unknownMarkReporter(
+  context: Pick<TemplateContext, 'values'> & Partial<Pick<TemplateContext, 'report'>>,
+): UnknownMark | undefined {
+  const report = context.report;
+  if (report === undefined) return undefined;
+  return (family, name) => {
+    let seen = reportedMarks.get(context);
+    if (seen === undefined) {
+      seen = new Set();
+      reportedMarks.set(context, seen);
+    }
+    const key = `${family}:${name}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    report({ code: 'W_TEMPLATE_MARK_UNKNOWN', family, name });
   };
 }
 
@@ -143,6 +186,13 @@ function declaredColor(
  * `defaults` — so a template that declares nothing draws exactly what `highlights(defaults)`
  * draws.
  *
+ * **The brief's own colours come after** (ADR 0233): in every family whose names set a colour,
+ * a name the template does not define is looked up in `context.colors`, the brief's
+ * `colors:` map, and draws in that colour with the family's `like`. The template's names win,
+ * so `{cor:destaque}` stays the template's. A name neither defines draws in the style around
+ * it, as before, and is reported once per call as `W_TEMPLATE_MARK_UNKNOWN`; the host puts
+ * it at the mark's range. A context with no colours and no report is exactly today's.
+ *
  * `faces` are the faces the template declares under `faces:` in its manifest — the same list
  * its faces test pins to the manifest — or just their weights (TYTO-619). Given, the bold
  * weight snaps to the nearest of them, a tie going to the heavier as CSS does: a configured
@@ -151,7 +201,7 @@ function declaredColor(
  * no faces, so the template passes them. Absent or empty, the weight is used as given.
  */
 export function highlightsFromValues(
-  context: Pick<TemplateContext, 'values'>,
+  context: Pick<TemplateContext, 'values'> & Partial<Pick<TemplateContext, 'colors' | 'report'>>,
   defaults: HighlightSpec,
   place?: string,
   faces?: readonly { readonly weight: number }[],
@@ -173,14 +223,22 @@ export function highlightsFromValues(
       const declared = declaredColor(context, `mark-${key}-${name}`, style.color);
       values[name] = declared === undefined ? style : { ...style, color: declared };
     }
+    if (namesColors(family)) {
+      for (const [name, briefColor] of Object.entries(context.colors ?? {})) {
+        if (values[name] === undefined) values[name] = { color: briefColor };
+      }
+    }
     marks[key] = { ...family, values };
   }
 
-  return highlights({
-    ...defaults,
-    bold: { ...defaults.bold, weight, ...(color === undefined ? {} : { color }) },
-    ...(defaults.marks === undefined ? {} : { marks }),
-  });
+  return highlights(
+    {
+      ...defaults,
+      bold: { ...defaults.bold, weight, ...(color === undefined ? {} : { color }) },
+      ...(defaults.marks === undefined ? {} : { marks }),
+    },
+    unknownMarkReporter(context),
+  );
 }
 
 /** `weight`, or the nearest of the faces' weights to it, a tie going to the heavier face. */

@@ -1,3 +1,4 @@
+import type { RichText } from './ast.js';
 import type { ResolvedAnchor, ResolvedBrief, ResolvedSlot } from './resolve.js';
 import { type FormatCatalogue, undefinedFormats } from '../config/formats.js';
 import { type Diagnostic, diagnostic, hasFatal } from '../diagnostics/diagnostic.js';
@@ -591,6 +592,7 @@ export async function compileDeferred(
         values,
         reports,
         options.guide === true ? undefined : resolved.externalArt,
+        resolved.colors,
       );
       answers.set(context.idPrefix, await template.buildLater(context));
       reported.set(context.idPrefix, reports);
@@ -662,6 +664,7 @@ function contextOf(
   values: TemplateValues | undefined,
   reports: Diagnostic[],
   copies: ResolvedBrief['externalArt'],
+  colors: ResolvedBrief['colors'],
 ): TemplateContext {
   return {
     format,
@@ -677,6 +680,7 @@ function contextOf(
     files,
     brand,
     ...(values === undefined ? {} : { values }),
+    ...(colors === undefined ? {} : { colors }),
     report: (report) => {
       reports.push(reportDiagnostic(report, plan, format, manifest.name));
     },
@@ -718,11 +722,79 @@ function reportDiagnostic(
       where,
     );
   }
+  if (report.code === 'W_TEMPLATE_MARK_UNKNOWN') {
+    // The template names the mark; where it is written is the host's to find (ADR 0233), so
+    // a plugin still cannot put a range of its choosing into the author's run (ADR 0058).
+    const range = markRange(plan.slots, report.family, report.name) ?? plan.range;
+    return diagnostic(
+      report.code,
+      { artwork: plan.id, format, family: report.family, name: report.name, template },
+      range === undefined ? {} : { range },
+    );
+  }
   return diagnostic(
     report.code,
     { artwork: plan.id, format, overflow: Math.round(report.overflow) },
     where,
   );
+}
+
+/**
+ * Where an artwork's text writes `{family:name}`, in brief order: the first mark's own range,
+ * written in a directive. A mark that reached the template as plain text — a frontmatter
+ * scalar the template reads marks in — has no offsets in the brief, so with no mark anywhere
+ * the range is that slot's key. `undefined` when no slot writes it.
+ */
+function markRange(
+  slots: Readonly<Record<string, ResolvedSlot>>,
+  family: string,
+  name: string,
+): SourceRange | undefined {
+  const literal = `{${family}:${name}}`;
+  let plain: SourceRange | undefined;
+  const inText = (text: RichText, holder: ResolvedSlot): SourceRange | undefined => {
+    for (const inline of text) {
+      if (inline.kind === 'mark' && inline.key === family && inline.value === name) {
+        return inline.range;
+      }
+      if (inline.kind === 'text' && inline.value.includes(literal)) plain ??= holder.range;
+      if ('children' in inline) {
+        const found = inText(inline.children, holder);
+        if (found !== undefined) return found;
+      }
+    }
+    return undefined;
+  };
+  const inSlot = (slot: ResolvedSlot): SourceRange | undefined => {
+    const texts = [
+      ...(slot.value.kind === 'rich-text' ? [slot.value.text] : []),
+      ...(slot.blocks ?? []).flatMap((block) => (block.kind === 'text' ? [block.text] : [])),
+    ];
+    for (const text of texts) {
+      const found = inText(text, slot);
+      if (found !== undefined) return found;
+    }
+    const inner = [
+      ...(slot.blocks ?? []).flatMap((block) => (block.kind === 'slot' ? [block.slot] : [])),
+      ...Object.values(slot.slots ?? {}),
+      ...(slot.occurrences ?? []).slice(1),
+    ];
+    for (const child of inner) {
+      const found = inSlot(child);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  };
+  const written = Object.values(slots).sort(
+    (left, right) =>
+      (left.range?.start ?? Number.MAX_SAFE_INTEGER) -
+      (right.range?.start ?? Number.MAX_SAFE_INTEGER),
+  );
+  for (const slot of written) {
+    const found = inSlot(slot);
+    if (found !== undefined) return found;
+  }
+  return plain;
 }
 
 function compileWith(
@@ -772,6 +844,7 @@ function compileWith(
         reports,
         // In a guide the art is empty, its own copies too (ADR 0220).
         guide ? undefined : resolved.externalArt,
+        resolved.colors,
       );
 
       const built = build(context);
