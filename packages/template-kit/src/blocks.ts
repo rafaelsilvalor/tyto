@@ -3,7 +3,7 @@ import type { ImageDraft, NodeDraft, RectDraft, VectorDraft } from '@tyto/core/t
 import { area, areaIn, shifted } from './area.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 
-export { anchorOf } from './area.js';
+export { anchorOf, firstBaselineOf } from './area.js';
 
 /**
  * Arrangement for a template written in TypeScript: stacks, rows and padding, resolved to
@@ -57,6 +57,11 @@ export interface Block {
 export interface Anchor {
   readonly capTop: number;
   readonly baseline: number;
+  /**
+   * The baseline of the first line (TYTO-914), which a row aligned by `'baseline'` reads; absent,
+   * it is `baseline`, which is the first line's too when there is one line.
+   */
+  readonly firstBaseline?: number;
 }
 
 /** Cross-axis placement of a child smaller than the arrangement around it. */

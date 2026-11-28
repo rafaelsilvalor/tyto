@@ -455,7 +455,8 @@ describe('measured from the capitals', () => {
       area({ measureFrom: 'capitals', gap: 20, children: [text(5, 40, 50), text(8, 30, 40)] }),
     );
     expect(placed(laid.draft).map(({ y }) => y)).toEqual([0, 40 + 20 - 8]);
-    expect(laid.anchor).toEqual({ capTop: 5, baseline: 52 + 30 });
+    // The first block gives one baseline, so its first line's is that one.
+    expect(laid.anchor).toEqual({ capTop: 5, baseline: 52 + 30, firstBaseline: 40 });
   });
 });
 

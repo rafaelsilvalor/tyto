@@ -118,7 +118,11 @@ export function capText(
   const capTop = capOffset(values.size, values.lineHeight, metrics);
   return {
     ...block(Number.isFinite(area.width) ? area.width : 0, lines * pitch, node),
-    anchor: { capTop, baseline: capTop + (lines - 1) * pitch + values.size * metrics.capHeight },
+    anchor: {
+      capTop,
+      baseline: capTop + (lines - 1) * pitch + values.size * metrics.capHeight,
+      firstBaseline: capTop + values.size * metrics.capHeight,
+    },
   };
 }
 

@@ -1,6 +1,6 @@
 import { group } from '@tyto/core/template';
 
-import { type Align, type Block, anchorOf, at, block, stack } from './blocks.js';
+import { type Align, type Block, anchorOf, at, block, firstBaselineOf, stack } from './blocks.js';
 import { type Area, type ParameterSchema, type ValuesOf } from './parameters.js';
 import { fields, plain } from './rows.js';
 import { type Measure, type TextStyle, grownTextIn } from './text.js';
@@ -390,6 +390,7 @@ export function levelStackIn(
     anchor: {
       capTop: first.top + anchorOf(first.item).capTop,
       baseline: last.top + anchorOf(last.item).baseline,
+      firstBaseline: first.top + firstBaselineOf(first.item),
     },
     overflow: Number.isFinite(area.height) ? Math.max(0, y - area.height) : 0,
   };

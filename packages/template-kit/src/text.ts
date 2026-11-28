@@ -266,7 +266,7 @@ function linesWritten(runs: readonly TextRun[]): number {
   return runs.filter((each) => each.kind === 'break').length + 1;
 }
 
-/** A box's first capitals and last baseline, the lines set by its vertical alignment. */
+/** A box's first capitals and baselines, the lines set by its vertical alignment. */
 function anchorIn(
   boxHeight: number,
   lines: number,
@@ -278,7 +278,11 @@ function anchorIn(
   const room = boxHeight - lines * pitch;
   const top = values.valign === 'middle' ? room / 2 : values.valign === 'bottom' ? room : 0;
   const capTop = top + capOffset(size, values.lineHeight, metrics);
-  return { capTop, baseline: capTop + (lines - 1) * pitch + size * metrics.capHeight };
+  return {
+    capTop,
+    baseline: capTop + (lines - 1) * pitch + size * metrics.capHeight,
+    firstBaseline: capTop + size * metrics.capHeight,
+  };
 }
 
 /** The text options the schema names, and everything else for the node. */

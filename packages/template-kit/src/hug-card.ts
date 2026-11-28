@@ -1,6 +1,6 @@
 import { group, rect, text } from '@tyto/core/template';
 
-import { type Block, anchorOf, at } from './blocks.js';
+import { type Block, anchorOf, at, firstBaselineOf } from './blocks.js';
 import { type FontMetrics, capText } from './cap-text.js';
 import { type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 
@@ -232,6 +232,12 @@ export function paddedCard(
     }),
     ...(content.anchor === undefined
       ? {}
-      : { anchor: { capTop: top + anchor.capTop, baseline: top + anchor.baseline } }),
+      : {
+          anchor: {
+            capTop: top + anchor.capTop,
+            baseline: top + anchor.baseline,
+            firstBaseline: top + firstBaselineOf(content),
+          },
+        }),
   };
 }
