@@ -1,5 +1,13 @@
 # @tyto/cli
 
+## 0.13.24
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/raster@0.2.6
+  - @tyto/command-line@0.12.19
+
 ## 0.13.23
 
 ### Patch Changes

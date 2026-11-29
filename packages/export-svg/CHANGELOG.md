@@ -1,5 +1,13 @@
 # @tyto/export-svg
 
+## 2.1.20
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+  - @tyto/plugin-api@0.33.1
+
 ## 2.1.19
 
 ### Patch Changes
