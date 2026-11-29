@@ -1,5 +1,21 @@
 # @tyto/template-kit
 
+## 0.30.0
+
+### Minor Changes
+
+- 637aaf1: `wrapByCharacters` breaks pieces into lines of at most so many characters, as few as greedy filling makes, the longest shortest and then the least ragged, greedy above an enumeration cap; `glueWords` makes the pieces from the caller's vocabulary, and `wordsAtBreakableSpaces` splits at the spaces a line may break at (TYTO-906).
+- db4460b: `filledSize` picks the size at which a text fills its lines best: every size in a range laid out by the caller, scored by `unfilledShare` plus a declared drift term, the sizes that do not fit skipped (TYTO-908).
+- a2c0426: `barePicture` takes a blend mode (TYTO-910): `BARE_PICTURE_PARAMETERS` declares `blend`, a choice among `PICTURE_BLEND_MODES` (the scene's blend modes) defaulting to `normal`, and passes it to the image node. With none given the node is the one drawn before. `framedPicture` takes no blend.
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+  - @tyto/export-html@0.10.0
+  - @tyto/brief-lang@0.12.14
+  - @tyto/template-lang@0.8.39
+
 ## 0.29.0
 
 ### Minor Changes

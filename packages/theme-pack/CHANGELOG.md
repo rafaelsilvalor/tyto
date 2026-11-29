@@ -1,5 +1,11 @@
 # @tyto/theme-pack
 
+## 0.1.42
+
+### Patch Changes
+
+- @tyto/plugin-api@0.33.1
+
 ## 0.1.41
 
 ### Patch Changes

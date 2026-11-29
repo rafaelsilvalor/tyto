@@ -1,5 +1,25 @@
 # @tyto/command-line
 
+## 0.12.19
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+  - @tyto/export-html@0.10.0
+  - @tyto/raster@0.2.6
+  - @tyto/templates@1.3.23
+  - @tyto/brief-lang@0.12.14
+  - @tyto/export-psd@0.1.10
+  - @tyto/export-svg@2.1.20
+  - @tyto/fonts@0.5.0
+  - @tyto/google-fonts@0.1.42
+  - @tyto/io@5.14.8
+  - @tyto/pipeline@0.13.10
+  - @tyto/plugin-api@0.33.1
+  - @tyto/recipe@0.14.10
+  - @tyto/template-lang@0.8.39
+
 ## 0.12.18
 
 ### Patch Changes

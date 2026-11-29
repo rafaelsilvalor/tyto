@@ -1,5 +1,12 @@
 # @tyto/template-lang
 
+## 0.8.39
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+
 ## 0.8.38
 
 ### Patch Changes

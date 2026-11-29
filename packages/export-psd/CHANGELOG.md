@@ -1,5 +1,13 @@
 # @tyto/export-psd
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+  - @tyto/plugin-api@0.33.1
+
 ## 0.1.9
 
 ### Patch Changes

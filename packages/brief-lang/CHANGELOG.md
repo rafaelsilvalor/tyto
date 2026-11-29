@@ -1,5 +1,12 @@
 # @tyto/brief-lang
 
+## 0.12.14
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+
 ## 0.12.13
 
 ### Patch Changes

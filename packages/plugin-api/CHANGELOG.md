@@ -1,5 +1,13 @@
 # @tyto/plugin-api
 
+## 0.33.1
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+  - @tyto/recipe@0.14.10
+
 ## 0.33.0
 
 ### Minor Changes

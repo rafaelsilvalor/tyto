@@ -1,5 +1,16 @@
 # @tyto/pipeline
 
+## 0.13.10
+
+### Patch Changes
+
+- Updated dependencies [6ffb85d]
+  - @tyto/core@0.62.0
+  - @tyto/raster@0.2.6
+  - @tyto/brief-lang@0.12.14
+  - @tyto/plugin-api@0.33.1
+  - @tyto/template-lang@0.8.39
+
 ## 0.13.9
 
 ### Patch Changes
