@@ -158,6 +158,36 @@ describe('a scene becomes one self-contained document per frame', () => {
     expect(midLine).toContain('background-position: 0 4.4px');
   });
 
+  /** The boxed fixture with every measured box's run reaching `ink` above and below. */
+  function boxedWithInk(ink: { ascent: number; descent: number }): Scene {
+    const copy: unknown = JSON.parse(JSON.stringify(boxedFixture));
+    const visit = (value: unknown): void => {
+      if (Array.isArray(value)) value.forEach(visit);
+      else if (typeof value === 'object' && value !== null) {
+        const record = value as Record<string, unknown>;
+        if (typeof record['capHeight'] === 'number') record['ink'] = ink;
+        else Object.values(record).forEach(visit);
+      }
+    };
+    visit(copy);
+    return sceneOf(copy);
+  }
+
+  it('grows the band to a mark that reaches past its padding, on that side only (ADR 0235)', () => {
+    // Source Sans 3 at 60 px: a mark 60 px over the baseline is past cap height + over (55.6),
+    // and one 18 px under it past `under` (15). The band reaches both inks: 60 + 18 tall,
+    // from the glyph box's top (ascent 60), and still inside it below (descent 20).
+    const [grown = ''] = htmlOf(boxedWithInk({ ascent: 1, descent: 0.3 }));
+    expect(grown).toContain('padding: 0px 17px 0px');
+    expect(grown).toContain('background-size: 100% 78px');
+    expect(grown).toContain('background-position: 0 0px');
+
+    // Ink inside the padding moves nothing: the band is TYTO-900's, to the hundredth.
+    const [kept = ''] = htmlOf(boxedWithInk({ ascent: 0.7, descent: 0.1 }));
+    expect(kept).toContain('background-size: 100% 70.6px');
+    expect(kept).toContain('background-position: 0 4.4px');
+  });
+
   it('writes a box only around a run that carries one (ADR 0231)', () => {
     const boxed = htmlOf(sceneOf(boxedFixture)).join('');
     expect(boxed.match(/box-decoration-break: clone/gu)).toHaveLength(3);

@@ -585,7 +585,7 @@ function boxedHtml(run: TextSpan, box: RunBox, inner: string, nodeId: string, em
 /**
  * Where a run's box band sits in its span, px. The span's glyph box runs from `ascent` above
  * the baseline to `descent` below it; the band from `capHeight + over` above to `under`
- * below. Padding grows the span only where the band reaches past the glyph box, because
+ * below, or to the run's ink where a mark reaches further. Padding grows the span only where the band reaches past the glyph box, because
  * padding cannot be negative; where it does not, the band starts inside the span.
  */
 function bandOf(
@@ -596,17 +596,24 @@ function bandOf(
   if (box.metrics === undefined) {
     return { paddingTop: over, paddingBottom: under, top: 0, height: undefined };
   }
-  const { ascent, descent, capHeight } = box.metrics;
+  const { ascent, descent, capHeight, ink } = box.metrics;
+  // The band reaches `over` above the capitals and `under` below the baseline, unless the run's
+  // own marks reach further: then it grows on that side to their ink, so a circumflex or a
+  // cedilla is drawn whole on the band and not white on the page (ADR 0235). Out to the next
+  // whole pixel past the ink: the row a mark's outline ends in is partly inked, and a band
+  // that stopped at the outline left it white on the page (measured: 8 px of a cedilla).
+  const above = Math.max(capHeight * size + over, Math.ceil((ink?.ascent ?? 0) * size));
+  const below = Math.max(under, Math.ceil((ink?.descent ?? 0) * size));
   // Chromium rounds a face's ascent and descent to whole pixels before it builds a glyph box
   // (measured: 60 and 20 px for Source Sans 3 at 60 px, whose descent is 19.56), so the band
   // is placed from the rounded edges it actually draws from.
-  const fromTop = Math.round(ascent * size) - capHeight * size - over;
-  const fromBottom = Math.round(descent * size) - under;
+  const fromTop = Math.round(ascent * size) - above;
+  const fromBottom = Math.round(descent * size) - below;
   return {
     paddingTop: Math.max(0, -fromTop),
     paddingBottom: Math.max(0, -fromBottom),
     top: Math.max(0, fromTop),
-    height: over + capHeight * size + under,
+    height: above + below,
   };
 }
 

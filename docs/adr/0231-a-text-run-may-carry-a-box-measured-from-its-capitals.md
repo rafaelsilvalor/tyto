@@ -1,6 +1,15 @@
 # 0231 — A text run may carry a box measured from its capitals
 
-Status: accepted · 2026-11-26 · TYTO-900 · builds on ADR 0016, ADR 0019, ADR 0206 and ADR 0230
+Status: accepted · 2026-11-26 · TYTO-900 · builds on ADR 0016, ADR 0019, ADR 0206 and ADR 0230 ·
+amended by ADR 0235, which changed which ascent and descent the box is placed from
+
+## Amended by ADR 0235
+
+The second bullet measured below holds for a face that leaves OS/2 USE_TYPO_METRICS off, and for
+one whose typographic and hhea metrics agree, as Source Sans 3's do. Chromium builds the inline
+box of a face that sets the bit from its typographic ascent and descent, so decision 2's
+`metrics` now carry those for such a face, and a box's metrics also carry the run's ink, which
+grows the band to a mark the padding leaves no room for. Everything else here stands.
 
 ## Context
 

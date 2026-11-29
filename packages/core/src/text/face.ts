@@ -31,8 +31,11 @@ const createFont = fontkit.create as unknown as (bytes: Uint8Array) => unknown;
 
 interface FontkitFont {
   readonly unitsPerEm: number;
+  /** hhea ascender, in the font's units. */
   readonly ascent: number;
+  /** hhea descender, negative, in the font's units. */
   readonly descent: number;
+  readonly 'OS/2'?: TypoTables;
   /** OS/2 `sCapHeight`; fontkit answers 0 or undefined for a face without one. */
   readonly capHeight?: number;
   layout(text: string): {
@@ -63,8 +66,10 @@ export interface Face {
   /** Ascent plus descent, in em. The height of the glyph box, which is not the leading. */
   readonly contentHeight: number;
   /**
-   * The face's ascent and descent (hhea), in em, descent positive: where CSS centres the
-   * strut of a line, so where a formula's box starts to make the line taller (ADR 0206).
+   * The face's ascent and descent, in em, descent positive: the ones Chromium builds an inline
+   * box from (`inlineBoxMetrics`, ADR 0235) — OS/2 typo where the font sets USE_TYPO_METRICS,
+   * hhea where it does not. Where CSS centres the strut of a line, so where a formula's box
+   * starts to make the line taller (ADR 0206), and where a run's box is placed from (ADR 0231).
    * Optional so a hand-made face still type-checks; layout splits `contentHeight` 4:1 then.
    */
   readonly ascent?: number;
@@ -147,6 +152,7 @@ function build(bytes: Uint8Array | undefined): Face | undefined {
   if (unitsPerEm <= 0) return undefined;
 
   const widths = new Map<string, number>();
+  const { ascent, descent } = inlineBoxMetrics(font);
 
   return {
     advance(text: string): number {
@@ -156,10 +162,9 @@ function build(bytes: Uint8Array | undefined): Face | undefined {
       widths.set(text, advance);
       return advance;
     },
-    // `descent` is negative in a font's own units, which is why this adds its magnitude.
-    contentHeight: (font.ascent - font.descent) / unitsPerEm,
-    ascent: font.ascent / unitsPerEm,
-    descent: -font.descent / unitsPerEm,
+    contentHeight: (ascent + descent) / unitsPerEm,
+    ascent: ascent / unitsPerEm,
+    descent: descent / unitsPerEm,
     ...(typeof font.capHeight === 'number' && font.capHeight > 0
       ? { capHeight: font.capHeight / unitsPerEm }
       : {}),
@@ -172,6 +177,43 @@ function build(bytes: Uint8Array | undefined): Face | undefined {
       return font.hasGlyphForCodePoint(codePoint);
     },
   };
+}
+
+/** The slice of the OS/2 table that decides which vertical metrics a browser uses. */
+interface TypoTables {
+  readonly fsSelection?: { readonly useTypoMetrics?: boolean };
+  readonly typoAscender?: number;
+  readonly typoDescender?: number;
+}
+
+/**
+ * The ascent and descent Chromium builds a run's inline box from, in the font's units, descent
+ * positive (ADR 0235): OS/2 `sTypoAscender` and `sTypoDescender` when the font sets
+ * `fsSelection` bit 7 (USE_TYPO_METRICS), hhea otherwise.
+ *
+ * Measured, not assumed (TYTO-907): one copy of IBM Plex Mono Bold with only that bit flipped
+ * draws an inline box 103 px above the baseline and 28 below at 100 px with the bit off (hhea,
+ * 1025 and 275) and 78 and 22 with it on (typo, 780 and 220), in system Chrome 158 and in
+ * Electron 44's Chromium 152 alike. CircularXX sets the bit, and reading its hhea put a run's
+ * box 12 px too low. fontkit's own `ascent` is always hhea, which is why this reads OS/2.
+ */
+export function inlineBoxMetrics(font: {
+  readonly ascent: number;
+  readonly descent: number;
+  readonly 'OS/2'?: TypoTables;
+}): { readonly ascent: number; readonly descent: number } {
+  const os2 = font['OS/2'];
+  const typoAscender = os2?.typoAscender;
+  const typoDescender = os2?.typoDescender;
+  if (
+    os2?.fsSelection?.useTypoMetrics === true &&
+    typeof typoAscender === 'number' &&
+    typeof typoDescender === 'number'
+  ) {
+    return { ascent: typoAscender, descent: -typoDescender };
+  }
+  // `descent` is negative in a font's own units, which is why this takes its magnitude.
+  return { ascent: font.ascent, descent: -font.descent };
 }
 
 interface DescriptiveTables {

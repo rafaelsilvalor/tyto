@@ -73,6 +73,20 @@ describe("a boxed run's face metrics (ADR 0231)", () => {
     });
   });
 
+  it("writes the run's ink with them when the face can measure it (ADR 0235)", () => {
+    const inked: Face = {
+      ...MEASURED,
+      ink: (text) => ({ ascent: text.length / 10, descent: 0.2 }),
+    };
+    const withInk: FaceCache = { get: () => inked };
+    expect(boxOf(withBoxMetrics(node([span('Inked')]), withInk), 0)?.metrics).toEqual({
+      ascent: 1,
+      descent: 0.326,
+      capHeight: 0.66,
+      ink: { ascent: 0.5, descent: 0.2 },
+    });
+  });
+
   it('leaves the box without metrics when the face cannot be read or has no cap height', () => {
     expect(boxOf(withBoxMetrics(node([span('Unknown')]), faces), 0)).toEqual(BOX);
     expect(boxOf(withBoxMetrics(node([span('Capless')]), faces), 0)).toEqual(BOX);
