@@ -225,6 +225,14 @@ export {
   endsOnFunctionWord,
 } from './balance.js';
 export {
+  CHARACTER_WRAP_ENUMERATION_CAP,
+  type CharacterWrap,
+  type GlueVocabulary,
+  glueWords,
+  wordsAtBreakableSpaces,
+  wrapByCharacters,
+} from './character-wrap.js';
+export {
   FILL_SIZE_PARAMETERS,
   type FillSizeParameters,
   type FillTry,
