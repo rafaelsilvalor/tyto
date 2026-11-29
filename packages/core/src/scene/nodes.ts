@@ -72,6 +72,10 @@ const emSchema = z.number().finite().positive();
  * face writes them here (`compile`'s text layout), and the exporter stays a function of the
  * Scene. Absent when no face could be read: the exporter then draws the box over the line's
  * own glyph box and says so.
+ *
+ * `ink` is how far the run's own glyphs reach above and below the baseline. Where a mark — a
+ * circumflex, a tilde, a cedilla — reaches past `over` or `under`, the box grows on that side
+ * to the ink, so the mark is drawn whole on the box and never white on the page (ADR 0235).
  */
 export const runBoxSchema = z.strictObject({
   /** Solid only: the box is painted as a shape, and a gradient or an image in it is a later ADR. */
@@ -81,12 +85,17 @@ export const runBoxSchema = z.strictObject({
   radius: roomSchema.optional(),
   metrics: z
     .strictObject({
-      /** hhea ascent: where the browser puts the top of a run's glyph box. */
+      /**
+       * Where the browser puts the top of a run's glyph box: OS/2 typo ascent where the face
+       * sets USE_TYPO_METRICS, hhea ascent where it does not (ADR 0235).
+       */
       ascent: emSchema,
-      /** hhea descent, positive: where the glyph box ends below the baseline. */
+      /** The same choice's descent, positive: where the glyph box ends below the baseline. */
       descent: emSchema,
       /** OS/2 cap height: what `over` is measured from. */
       capHeight: emSchema,
+      /** The run's glyphs' reach above and below the baseline, below positive (ADR 0235). */
+      ink: z.strictObject({ ascent: z.number().finite(), descent: z.number().finite() }).optional(),
     })
     .optional(),
 });

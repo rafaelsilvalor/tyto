@@ -15,7 +15,7 @@ Rect     extends Base { size; radius: [tl,tr,br,bl]; fill?: Paint; stroke?: Stro
 Text     extends Base { box: {w?, h?}; runs: TextRun[]; align; valign; lineHeight; letterSpacing; overflow: 'clip'|'shrink'|'grow' }
 TextRun  = TextSpan{kind:'text', text, font: FontRef, size, weight, style, color: Paint, decoration?, box?: RunBox} | LineBreak{kind:'break', space?}
          | FormulaRun{kind:'formula', text, math: MathItem[], font, size, weight, style, color, layout?: FormulaLayout}
-RunBox   { paint: solid Paint; padding: {x, over, under}; radius?; metrics?: {ascent, descent, capHeight} }   // ADR 0231
+RunBox   { paint: solid Paint; padding: {x, over, under}; radius?; metrics?: {ascent, descent, capHeight, ink?} }   // ADR 0231, 0235
 MathItem = {kind:'text', text} | {kind:'fraction', numerator: MathItem[], denominator: MathItem[]} | {kind:'scripts', superscript?, subscript?}
 FormulaLayout { offset; lineWidth; width; ascent; descent; above; below;
                 glyphs: {text, font, size, weight, style, x, y}[]; rules: {x, y, width, thickness}[] }   // ADR 0206
@@ -89,8 +89,10 @@ The prose above is the contract; these are the decisions taken while writing the
 - **A run's box is measured from its capitals, and its face metrics are in the Scene** (ADR
   0231). `over` reaches above the cap height, `under` below the baseline, `x` each side and
   in the line's width. A template writes no `metrics`: `compile` writes them from the run's
-  face, because an exporter cannot read a font. export-html paints one band per line the run
-  breaks across; without metrics it covers the glyph box and warns, and export-svg draws the
+  face, because an exporter cannot read a font: the ascent and descent Chromium builds the
+  inline box from (OS/2 typo where the face sets USE_TYPO_METRICS, hhea otherwise) and the
+  run's ink, which grows the band to a mark the padding leaves no room for (ADR 0235).
+  export-html paints one band per line the run breaks across; without metrics it covers the glyph box and warns, and export-svg draws the
   text without its box and warns (`W_EXPORT_APPROXIMATED`).
 
 ## Walking a scene
