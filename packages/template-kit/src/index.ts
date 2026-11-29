@@ -225,6 +225,13 @@ export {
   endsOnFunctionWord,
 } from './balance.js';
 export {
+  FILL_SIZE_PARAMETERS,
+  type FillSizeParameters,
+  type FillTry,
+  filledSize,
+  unfilledShare,
+} from './fill-size.js';
+export {
   FIT_TEXT_PARAMETERS,
   type Fit,
   type FitPolicy,
