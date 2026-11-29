@@ -474,6 +474,18 @@ awkward one at a larger size. Above twelve pieces it breaks greedily, so a paste
 costs one pass. When even the floor does not fit, it draws the floor and reports
 `W_TEMPLATE_OVERFLOW`.
 
+**A title set at a fixed size breaks by counting characters** (TYTO-906). Where the size does
+not change, a template asks `wrapByCharacters` from `@tyto/template-kit` for lines of at most so
+many characters, spaces counted as `String.prototype.length` counts them: as few lines as greedy
+filling makes, and of those breaks the one whose longest line is shortest, then the least
+ragged. Up to sixteen pieces every set of breaks is tried; above that the greedy breaks stand.
+A piece longer than the limit stands alone rather than being cut. No face is measured, so the
+breaks are the same in a test, in CI and in the app. What a piece is stays the template's:
+`glueWords` takes its vocabulary as two functions (a word that travels with the next one, like
+`de` or `e`, and one that travels with the word before it, like a dash), and the kit holds no
+word list. The answer gives each line's first piece as well as its text, so a caller can break
+its own runs at the same places.
+
 **Gaps are weights, and text ends on more than one word** (ADR 0167, TYTO-516). A slide that
 stacks blocks between a fixed head and a fixed foot asks `spaceByWeight` from
 `@tyto/template-kit` for their tops: it gives one weight per gap, the outer two included, and
