@@ -154,6 +154,13 @@ When even the floor does not fit, the floor is drawn unsettled and the overflow 
 room it lacks to fit by that rule, `gapFloor × Σweights − free` with `free` negative past the
 room: at a `gapFloor` of 0, how far the pieces run past it (TYTO-916). An orphan the floor's text
 or an extra ends on is still reported, though nothing moves to clear it.
+The size that fills a text's lines best is `filledSize` (TYTO-908): every size from the floor
+to the ceiling, `step` apart and widened to take in the `preferred` size, tried nearest it
+first, each laid out by the caller (`layoutAt(size) => { text, fits }`, the shape `settle`
+takes) and scored by `unfilledShare`, the mean squared empty share of every line but the last
+(a single line at a quarter), plus `driftWeight × drift²`; a size that does not fit is skipped,
+a tie keeps the size tried first, and with nothing to measure the preferred size stands. It
+does not shrink to fit: `fittedColumn` can start from the size it returns.
 
 **A slide's role is `roleOf`** (TYTO-552): the template lists its role flags in precedence order
 and the default, and, when a bare flag carries a slide on from the one before (`{continua}`),
