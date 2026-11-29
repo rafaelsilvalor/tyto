@@ -1,8 +1,9 @@
 import { group } from '@tyto/core/template';
 
 import { type Block, anchorOf, at } from './blocks.js';
-import { type CapTextOptions, type FontMetrics, capText, plainRuns } from './cap-text.js';
+import { type CapTextOptions, type FontMetrics, plainRuns } from './cap-text.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
+import { TEXT_LEAF_PRESETS, textLeafIn } from './text-leaf.js';
 
 import type { FontRef } from '@tyto/core';
 import type { NodeDraft } from '@tyto/core/template';
@@ -13,7 +14,7 @@ import type { NodeDraft } from '@tyto/core/template';
  *
  * Six template repositories and house-style drew the brand's signature by hand, each with its
  * own size, tracking and top, and each subtracted the seal's band from that top so the line rose
- * with it. Here the line is one component over `capText` — measured, placed by its capitals —
+ * with it. Here the line is one component over the text leaf — a preset of it (TYTO-920), measured, placed by its capitals —
  * and the footer is one arrangement over the page `sealed` returns: it stands its pieces on that
  * page's foot, so a seal lifts them with no arithmetic at the call.
  */
@@ -64,12 +65,22 @@ export function signatureLine(
   given: Partial<SignatureLineParameters> = {},
   options: Pick<CapTextOptions, 'name' | 'text'> & { readonly metrics?: FontMetrics } = {},
 ): Block {
-  const values = parameterValues(SIGNATURE_LINE_PARAMETERS, given);
-  return capText(plainRuns(words, { ...style, size: values.size }), area, values, {
+  const { size, ...values } = parameterValues(SIGNATURE_LINE_PARAMETERS, given);
+  const { valign, overflow } = options.text ?? {};
+  const { width, height, draft, anchor } = textLeafIn(area, {
+    runs: plainRuns(words, { ...style, size }),
+    given: {
+      ...TEXT_LEAF_PRESETS.signatureLine,
+      typeSize: size,
+      ...values,
+      ...(valign === undefined ? {} : { valign }),
+      ...(overflow === undefined ? {} : { overflow }),
+    },
     name: options.name ?? 'signature',
     ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
     ...(options.text === undefined ? {} : { text: options.text }),
   });
+  return anchor === undefined ? { width, height, draft } : { width, height, draft, anchor };
 }
 
 /* --------------------------------------------------------------------- the footer -- */

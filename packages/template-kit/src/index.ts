@@ -388,6 +388,16 @@ export {
   textIn,
 } from './text.js';
 
+export {
+  TEXT_LEAF_PARAMETERS,
+  TEXT_LEAF_PRESETS,
+  type TextLeafBlock,
+  type TextLeafOptions,
+  type TextLeafParameters,
+  textLeaf,
+  textLeafIn,
+} from './text-leaf.js';
+
 export { FIELD_SEPARATOR, type RowGroup, fields, lines, plain, rowGroups } from './rows.js';
 
 export {
