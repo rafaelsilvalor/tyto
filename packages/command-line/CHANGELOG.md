@@ -1,5 +1,11 @@
 # @tyto/command-line
 
+## 0.12.20
+
+### Patch Changes
+
+- @tyto/templates@1.3.24
+
 ## 0.12.19
 
 ### Patch Changes
