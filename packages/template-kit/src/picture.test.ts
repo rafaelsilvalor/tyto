@@ -1,3 +1,4 @@
+import { blendModes } from '@tyto/core';
 import { image, rect, solid, vector } from '@tyto/core/template';
 import { describe, expect, it } from 'vitest';
 
@@ -7,6 +8,7 @@ import { parameterValues } from './parameters.js';
 import {
   BARE_PICTURE_PARAMETERS,
   FRAMED_PICTURE_PARAMETERS,
+  PICTURE_BLEND_MODES,
   barePicture,
   frameOutlinePath,
   framedPicture,
@@ -270,12 +272,66 @@ describe('the bare picture', () => {
     expect(kit.draft.name).toBe('image');
   });
 
-  it('takes the same shape limits as the frame', () => {
+  it('takes the same shape limits as the frame, and a blend the frame does not', () => {
     expect(parameterValues(BARE_PICTURE_PARAMETERS)).toEqual({
       widest: 3,
       tallest: 1,
       fallback: 2,
       fit: 'auto',
+      blend: 'normal',
     });
+    expect(FRAMED_PICTURE_PARAMETERS).not.toHaveProperty('blend');
+  });
+});
+
+describe('the bare picture’s blend (TYTO-910)', () => {
+  const SLIDE = { width: 1080, height: 1350 };
+  const SLIDE_SHAPE = { fit: 'cover', widest: 1080 / 1350, tallest: 1080 / 1350 } as const;
+
+  it('passes the blend to the image node', () => {
+    const kit = barePicture(asset({ w: 1080, h: 1350 }), SLIDE, {
+      ...SLIDE_SHAPE,
+      blend: 'multiply',
+    });
+    expect((kit.draft as ImageDraft).blend).toBe('multiply');
+  });
+
+  it('draws informativo’s paper exactly as its core `image` call did', () => {
+    // informativo origin/main 8cac5b6, src/template.ts :434, with `context.size` stood in.
+    const oracle = image({
+      name: 'papel',
+      asset: asset({ w: 1080, h: 1350 }),
+      size: { w: 1080, h: 1350 },
+      fit: 'cover',
+      blend: 'multiply',
+    });
+    const kit = barePicture(
+      asset({ w: 1080, h: 1350 }),
+      SLIDE,
+      { ...SLIDE_SHAPE, blend: 'multiply' },
+      { name: 'papel' },
+    );
+    expect(kit.draft).toEqual(oracle);
+    expect(kit.height).toBe(1350);
+  });
+
+  it('draws with no blend the node it drew before the parameter existed', () => {
+    const file = asset({ w: 1600, h: 900 });
+    const kit = barePicture(file, { width: 810, height: Infinity });
+    expect(JSON.stringify(kit.draft)).toBe(
+      JSON.stringify(image({ name: 'image', asset: file, size: { w: 810, h: 456 }, fit: 'cover' })),
+    );
+  });
+
+  it('falls back to `normal` for a word outside the list', () => {
+    const kit = barePicture(asset({ w: 1600, h: 900 }), SLIDE, {
+      blend: 'glow' as 'normal',
+    });
+    expect((kit.draft as ImageDraft).blend).toBe('normal');
+  });
+
+  it('lists exactly the scene’s blend modes', () => {
+    expect(BARE_PICTURE_PARAMETERS.blend.choices).toBe(PICTURE_BLEND_MODES);
+    expect([...PICTURE_BLEND_MODES]).toEqual([...blendModes]);
   });
 });
