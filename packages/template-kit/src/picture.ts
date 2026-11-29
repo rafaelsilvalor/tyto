@@ -4,7 +4,7 @@ import { type Block, sized } from './blocks.js';
 import { imageHeight } from './image.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 
-import type { AssetRef, Color, Paint } from '@tyto/core';
+import type { AssetRef, BlendMode, Color, Paint } from '@tyto/core';
 
 /**
  * A picture in a frame, and a picture alone, as measured blocks (TYTO-625, ADR 0224).
@@ -50,8 +50,46 @@ const PICTURE_SHAPE_PARAMETERS = {
   },
 } as const satisfies ParameterSchema;
 
-/** The numbers a picture with no frame uses. */
-export const BARE_PICTURE_PARAMETERS = PICTURE_SHAPE_PARAMETERS;
+/**
+ * The ways a picture's colours mix with what lies under it, the scene's own list. Written here
+ * because the kit imports values only from `@tyto/core/template`, which does not carry the list;
+ * a test holds it equal to the core's `blendModes` (TYTO-910).
+ */
+export const PICTURE_BLEND_MODES = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'soft-light',
+  'hard-light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+] as const satisfies readonly BlendMode[];
+
+/**
+ * The numbers a picture with no frame uses: its shape's, and how its colours mix with what lies
+ * under it. A framed picture takes no blend: its file lies over its own paper, never over the
+ * page.
+ */
+export const BARE_PICTURE_PARAMETERS = {
+  ...PICTURE_SHAPE_PARAMETERS,
+  blend: {
+    kind: 'choice',
+    default: 'normal',
+    choices: PICTURE_BLEND_MODES,
+    description:
+      'How the picture’s colours mix with what lies under it: `multiply` darkens the page by ' +
+      'a paper texture laid over it, `normal` covers it.',
+  },
+} as const satisfies ParameterSchema;
 
 export type BarePictureParameters = ValuesOf<typeof BARE_PICTURE_PARAMETERS>;
 
@@ -60,7 +98,7 @@ function pictureSize(
   asset: AssetRef,
   width: number,
   cap: number,
-  values: BarePictureParameters,
+  values: ValuesOf<typeof PICTURE_SHAPE_PARAMETERS>,
 ): {
   readonly size: { readonly w: number; readonly h: number };
   readonly fit: 'cover' | 'contain';
@@ -79,7 +117,8 @@ function pictureSize(
 
 /**
  * A picture with no frame (`{sem-quadro}`): the file alone, as wide as `area`, as tall as its
- * own shape makes it, at most `area.height`, held between `widest` and `tallest`.
+ * own shape makes it, at most `area.height`, held between `widest` and `tallest`. Its colours
+ * mix with what lies under it by `blend`.
  */
 export function barePicture(
   asset: AssetRef,
@@ -89,7 +128,7 @@ export function barePicture(
 ): Block {
   const values = parameterValues(BARE_PICTURE_PARAMETERS, given);
   const { size, fit } = pictureSize(asset, area.width, area.height, values);
-  return sized(image({ name: options.name ?? 'image', asset, size, fit }));
+  return sized(image({ name: options.name ?? 'image', asset, size, fit, blend: values.blend }));
 }
 
 /* ---------------------------------------------------------------------- the frame -- */

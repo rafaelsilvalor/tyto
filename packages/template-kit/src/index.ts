@@ -271,6 +271,7 @@ export {
   type FramedPictureNames,
   type FramedPictureParameters,
   type FramedPicturePaints,
+  PICTURE_BLEND_MODES,
   barePicture,
   frameOutlinePath,
   framedPicture,

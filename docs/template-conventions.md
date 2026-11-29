@@ -117,6 +117,8 @@ glyph the template keeps as data (a network's logo, an institution's emblem).
 tall as its own shape makes it within the area's height and the declared `widest` and `tallest`
 shapes, framed (border, bar, rounded inside corners as one even-odd outline, a shadow when the
 caller gives its colour) or alone for `{sem-quadro}`. Place a framed picture on a whole pixel.
+A bare picture takes a declared `blend` (TYTO-910), so a texture laid over the page — a paper
+multiplied over the slide — is a `barePicture` held to the slide's shape, not a core `image`.
 
 **The signature is `signatureLine`, the footer `carouselFooter`** (TYTO-887): the words
 (`signatureOf(kit)` or a slot's text) on one measured line placed by its capitals, the face,
