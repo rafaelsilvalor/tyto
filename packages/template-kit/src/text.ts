@@ -1,12 +1,14 @@
-import { group, runsOf, text } from '@tyto/core/template';
+import { runsOf, text } from '@tyto/core/template';
 
-import { type Anchor, type Block, block } from './blocks.js';
-import { DEFAULT_METRICS, type FontMetrics, capOffset } from './cap-text.js';
+import { type Block } from './blocks.js';
+import { type TextLeafOptions, textLeafIn } from './text-leaf.js';
+
+import type { FontMetrics } from './cap-text.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 
 import type { Highlights } from './highlight.js';
 import type { FontRef, Inline, RichText, TemplateContext, TextRun } from '@tyto/core';
-import type { NonEmpty, TextDraft, TextOptions } from '@tyto/core/template';
+import type { NonEmpty, TextOptions } from '@tyto/core/template';
 
 /**
  * Text as a {@link Block}: a brief's words at a size somebody stated, or at the size they
@@ -65,11 +67,6 @@ function runsIn(value: RichText, style: TextStyle): NonEmpty<TextRun> | undefine
         : { ...style.highlights?.options, paragraphSpacing: style.paragraphSpacing },
     ),
   );
-}
-
-/** The same room, painted with nothing: a group is a transform and a list, one node. */
-function nothing(width: number, height: number): Block {
-  return block(width, height, group({ children: [] }));
 }
 
 /**
@@ -181,6 +178,8 @@ interface TextFormOptions {
  * at its first capitals and last baseline (ADR 0230 decision 2): its lines are measured when
  * `measure` can, else counted as written. With an unbounded height the box has none and the
  * block is as tall as its lines. `overflow` is how far the lines run past a bounded box.
+ *
+ * A shortcut over the text leaf with `size: 'fixed'` (TYTO-920, ADR 0234).
  */
 export function textIn(
   value: RichText,
@@ -190,32 +189,20 @@ export function textIn(
   options: TextFormOptions = {},
 ): Block & { readonly overflow: number } {
   const values = parameterValues(TEXT_PARAMETERS, given);
-  const runs = runsIn(value, style);
-  const bounded = Number.isFinite(area.height);
-  if (runs === undefined) return { ...nothing(area.width, bounded ? area.height : 0), overflow: 0 };
-
-  const draft = text({
-    ...options.text,
-    runs,
-    box: bounded ? { w: area.width, h: area.height } : { w: area.width },
-    ...values,
+  return textLeafIn(area, {
+    value,
+    style,
+    given: { size: 'fixed', ...values },
+    ...formOptions(options),
   });
-  const laid = linesOf(draft, runs, options.measure);
-  const tall = laid.lines * values.lineHeight * style.size;
-  const height = bounded ? area.height : (laid.height ?? tall);
-  return {
-    width: area.width,
-    height,
-    draft,
-    anchor: anchorIn(height, laid.lines, style.size, values, options.metrics),
-    overflow: bounded ? Math.max(0, (laid.height ?? tall) - area.height) : 0,
-  };
 }
 
 /**
  * `value` as tall as its lines measure at `area`'s width, never shorter than `minHeight`; with
  * nothing to measure, `minHeight` tall and shrunk into it. Its anchor as {@link textIn}'s;
  * `overflow` is how far it runs past a bounded area.
+ *
+ * A shortcut over the text leaf with `size: 'grow'`, `growBy: 'height'` (TYTO-920, ADR 0234).
  */
 export function grownTextIn(
   value: RichText,
@@ -224,64 +211,22 @@ export function grownTextIn(
   given: Partial<GrownTextParameters> = {},
   options: TextFormOptions = {},
 ): Block & { readonly overflow: number } {
-  const { minHeight, ...values } = parameterValues(GROWN_TEXT_PARAMETERS, given);
-  const width = area.width;
-  const runs = runsIn(value, style);
-  if (runs === undefined) return { ...nothing(width, minHeight), overflow: 0 };
+  const values = parameterValues(GROWN_TEXT_PARAMETERS, given);
+  return textLeafIn(area, {
+    value,
+    style,
+    given: { size: 'grow', growBy: 'height', ...values },
+    ...formOptions(options),
+  });
+}
 
-  const node = (box: { readonly w: number; readonly h?: number }, overflow = values.overflow) =>
-    text({ ...options.text, runs, box, ...values, overflow });
-  const measured = (options.measure ?? (() => undefined))(node({ w: width }));
-  const finished =
-    measured === undefined
-      ? { height: minHeight, draft: node({ w: width, h: minHeight }, 'shrink') }
-      : (() => {
-          const height = Math.max(minHeight, measured.height);
-          return { height, draft: node({ w: width, h: height }) };
-        })();
-  const lines = measured?.lines ?? linesWritten(runs);
+function formOptions(
+  options: TextFormOptions,
+): Pick<TextLeafOptions, 'text' | 'measure' | 'metrics'> {
   return {
-    width,
-    height: finished.height,
-    draft: finished.draft,
-    anchor: anchorIn(finished.height, lines, style.size, values, options.metrics),
-    overflow: Number.isFinite(area.height) ? Math.max(0, finished.height - area.height) : 0,
-  };
-}
-
-/** The lines a text takes, and its height, when `measure` can tell; else as written. */
-function linesOf(
-  draft: TextDraft,
-  runs: NonEmpty<TextRun>,
-  measure: Measure | undefined,
-): { readonly lines: number; readonly height?: number } {
-  const probe = draft.box.h === undefined ? draft : { ...draft, box: { w: draft.box.w } };
-  const measured = measure?.(probe);
-  return measured === undefined
-    ? { lines: linesWritten(runs) }
-    : { lines: measured.lines, height: measured.height };
-}
-
-function linesWritten(runs: readonly TextRun[]): number {
-  return runs.filter((each) => each.kind === 'break').length + 1;
-}
-
-/** A box's first capitals and baselines, the lines set by its vertical alignment. */
-function anchorIn(
-  boxHeight: number,
-  lines: number,
-  size: number,
-  values: Pick<TextParameters, 'lineHeight' | 'valign'>,
-  metrics: FontMetrics = DEFAULT_METRICS,
-): Anchor {
-  const pitch = size * values.lineHeight;
-  const room = boxHeight - lines * pitch;
-  const top = values.valign === 'middle' ? room / 2 : values.valign === 'bottom' ? room : 0;
-  const capTop = top + capOffset(size, values.lineHeight, metrics);
-  return {
-    capTop,
-    baseline: capTop + (lines - 1) * pitch + size * metrics.capHeight,
-    firstBaseline: capTop + size * metrics.capHeight,
+    ...(options.text === undefined ? {} : { text: options.text }),
+    ...(options.measure === undefined ? {} : { measure: options.measure }),
+    ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
   };
 }
 

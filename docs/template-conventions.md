@@ -249,6 +249,17 @@ area left with nothing in its flow takes none in its parent. `order: context.ord
 named children in the brief's order, as `blockColumn` does. `AREA_PARAMETERS` names its numbers
 and words, its own size included. `stackIn`, `rowIn` and `insetIn` are shortcuts over it.
 
+**A text is one leaf, `textLeaf`** (TYTO-920, ADR 0234). `textLeafIn(room, options)` lays out a
+brief's words, or runs, in a box whose `size` is one choice: `'fixed'` (the room) or `'grow'` (as
+tall as its lines, never under `minHeight`), with `growBy: 'height'` writing the measured height
+into the node's box or `'lines'` counting lines at the pitch and leaving the node without one.
+`measureFrom: 'capitals'` reports the overflow from the first capitals to the last baseline. The
+words are prepared in a fixed order: `keepTogether`, `capitals`, runs (highlights, or label/value
+when `labelValue` is given), `rebreak` once measured. `textLeaf(options)` is the same leaf as an
+area's child, absent when the brief left it empty and `collapse` is `'when-empty'`.
+`TEXT_LEAF_PARAMETERS` names its numbers and choices; `textIn`, `grownTextIn` and `capText` are
+shortcuts over it, and `signatureLine` and `slideCounter` presets of it (`TEXT_LEAF_PRESETS`).
+
 **An area draws its own box** (TYTO-913). `box: { fill, stroke, shadow }` gives the paints — a
 fill, an outline's paint, a shadow's colour — and the area's parameters give the numbers:
 `radius` as one number or `[tl, tr, br, bl]`, `strokeWidth` and `strokeAlign` (inside by default,

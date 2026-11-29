@@ -1,15 +1,17 @@
 import { run } from '@tyto/core/template';
 
 import { type Block } from './blocks.js';
-import { type FontMetrics, capText } from './cap-text.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
+import { TEXT_LEAF_PRESETS, textLeafIn } from './text-leaf.js';
+
+import type { FontMetrics } from './cap-text.js';
 
 import type { FontRef } from '@tyto/core';
 
 /**
  * The slide counter, `01 I 04`: where this slide stands in its carousel, the current number in
  * its own weight (TYTO-888, ADR 0224). questao-estrategica wrote it by hand from the artwork's
- * index and count; here it is one component over `capText`, placed by its capitals.
+ * index and count; here it is a preset of the text leaf (TYTO-920), placed by its capitals.
  */
 
 /** The numbers a slide counter uses. Its face, weights and colours are the caller's. */
@@ -66,11 +68,11 @@ export function slideCounter(
     readonly metrics?: FontMetrics;
   } = {},
 ): Block {
-  const values = parameterValues(SLIDE_COUNTER_PARAMETERS, given);
-  const pad = (value: number) => String(value).padStart(values.digits, '0');
-  const base = { font: style.font, size: values.size };
-  return capText(
-    [
+  const { size, digits, ...values } = parameterValues(SLIDE_COUNTER_PARAMETERS, given);
+  const pad = (value: number) => String(value).padStart(digits, '0');
+  const base = { font: style.font, size };
+  const { width, height, draft, anchor } = textLeafIn(area, {
+    runs: [
       run(pad(artwork.index + 1), { ...base, weight: style.currentWeight, color: style.current }),
       run(options.separator ?? ' I ', {
         ...base,
@@ -79,16 +81,9 @@ export function slideCounter(
       }),
       run(pad(artwork.count), { ...base, weight: style.otherWeight, color: style.total }),
     ],
-    area,
-    {
-      size: values.size,
-      letterSpacing: values.letterSpacing,
-      lineHeight: values.lineHeight,
-      align: 'left',
-    },
-    {
-      name: options.name ?? 'counter',
-      ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
-    },
-  );
+    given: { ...TEXT_LEAF_PRESETS.slideCounter, typeSize: size, ...values },
+    name: options.name ?? 'counter',
+    ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
+  });
+  return anchor === undefined ? { width, height, draft } : { width, height, draft, anchor };
 }

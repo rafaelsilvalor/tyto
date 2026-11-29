@@ -1,7 +1,8 @@
-import { lineBreak, run, text } from '@tyto/core/template';
+import { lineBreak, run } from '@tyto/core/template';
 
-import { type Block, block } from './blocks.js';
+import { type Block } from './blocks.js';
 import { type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
+import { textLeafIn } from './text-leaf.js';
 
 import type { Area } from './parameters.js';
 import type { Measure, TextBlockOptions } from './text.js';
@@ -100,7 +101,12 @@ export interface CapTextOptions {
 /**
  * The runs as a block whose anchor is the capitals of the first line and the baseline of the
  * last. The text sits at the block's top left; it is as wide as the area when the area has a
- * width, and otherwise as wide as its longest line. The block is as tall as its line boxes.
+ * width, and otherwise 0 wide, its node with no box. The block is as tall as its line boxes:
+ * the lines given, else measured when `measure` can, else estimated (TYTO-905: with no
+ * `estimatedAdvance`, or no width to wrap in, the lines the runs write; otherwise as many whole
+ * characters a line as `area.width` holds at that advance).
+ *
+ * A shortcut over the text leaf with `size: 'grow'`, `growBy: 'lines'` (TYTO-920, ADR 0234).
  */
 export function capText(
   runs: NonEmpty<TextRun>,
@@ -108,55 +114,25 @@ export function capText(
   given: Partial<CapTextParameters> = {},
   options: CapTextOptions = {},
 ): Block {
-  const values = parameterValues(CAP_TEXT_PARAMETERS, given);
-  const metrics = options.metrics ?? DEFAULT_METRICS;
-  const box = Number.isFinite(area.width) ? { box: { w: area.width } } : {};
-  const node = text({
-    ...options.text,
-    ...(options.name === undefined ? {} : { name: options.name }),
+  const { size, ...values } = parameterValues(CAP_TEXT_PARAMETERS, given);
+  const { valign, overflow } = options.text ?? {};
+  const { width, height, draft, anchor } = textLeafIn(area, {
     runs,
-    ...box,
-    align: values.align,
-    lineHeight: values.lineHeight,
-    letterSpacing: values.letterSpacing,
-  });
-  const lines =
-    options.lines ??
-    options.measure?.(node)?.lines ??
-    estimatedLines(runs, area.width, values.size, values.estimatedAdvance);
-  const pitch = values.size * values.lineHeight;
-  const capTop = capOffset(values.size, values.lineHeight, metrics);
-  return {
-    ...block(Number.isFinite(area.width) ? area.width : 0, lines * pitch, node),
-    anchor: {
-      capTop,
-      baseline: capTop + (lines - 1) * pitch + values.size * metrics.capHeight,
-      firstBaseline: capTop + values.size * metrics.capHeight,
+    given: {
+      size: 'grow',
+      growBy: 'lines',
+      typeSize: size,
+      ...values,
+      ...(valign === undefined ? {} : { valign }),
+      ...(overflow === undefined ? {} : { overflow }),
     },
-  };
-}
-
-/**
- * The lines the runs take when nothing measures them (TYTO-905). With no advance, or no width to
- * wrap in, the lines they break into themselves: one more than their breaks. Otherwise a line
- * holds whole characters — as many as `width` has room for at `advance` em each — and every
- * written line wraps on its own, one line at least, as the hand-drawn templates estimated it.
- * Only spans count characters; letter spacing is not counted.
- */
-function estimatedLines(
-  runs: readonly TextRun[],
-  width: number,
-  size: number,
-  advance: number,
-): number {
-  const written = [0];
-  for (const each of runs) {
-    if (each.kind === 'break') written.push(0);
-    else if (each.kind === 'text') written[written.length - 1]! += [...each.text].length;
-  }
-  if (advance <= 0 || !Number.isFinite(width)) return written.length;
-  const perLine = Math.max(1, Math.floor(width / (size * advance)));
-  return written.reduce((sum, characters) => sum + Math.max(1, Math.ceil(characters / perLine)), 0);
+    ...(options.name === undefined ? {} : { name: options.name }),
+    ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
+    ...(options.lines === undefined ? {} : { lines: options.lines }),
+    ...(options.measure === undefined ? {} : { measure: options.measure }),
+    ...(options.text === undefined ? {} : { text: options.text }),
+  });
+  return anchor === undefined ? { width, height, draft } : { width, height, draft, anchor };
 }
 
 /** The run style a plain capital-placed text is drawn in. */
