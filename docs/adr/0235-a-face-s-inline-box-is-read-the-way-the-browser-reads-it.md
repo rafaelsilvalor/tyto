@@ -67,8 +67,9 @@ one stage that did not.
   the Syne Mono fixture are among them, so no committed snapshot changed.
 - Templates whose paper slots box their words through the core run box move once they take a
   core with this change; that movement is the fix.
-- Not measured: Linux, where Chromium reads fonts through FreeType (the visual suite on CI
-  measures the fixture face there); macOS; and, on Windows, a face that leaves the bit off and
-  whose hhea and `usWin` metrics differ.
+- Measured on Linux too: the visual suite on CI (Playwright's Chromium, fonts through FreeType)
+  drew the fixture face's bands on the same pixel rows as system Chrome on Windows, 6 of 6.
+  Not measured: macOS, and, on Windows, a face that leaves the bit off and whose hhea and
+  `usWin` metrics differ.
 - A band that grows is as tall as the word's marks, so two boxed words side by side, one
   accented and one not, can differ in height when the padding is smaller than the accent.
