@@ -155,6 +155,66 @@ describe('measureFrom', () => {
     expect(capitals.overflow).toBeCloseTo(extent - 60, 9);
     expect(extent).toBeLessThan(72);
   });
+
+  it("reports a fit's own overflow, which capitals do not measure again", () => {
+    // 200 × 5 holds no size from 10 to 40 by height. `fill` and `balance` overflow by their own
+    // count; `oneLine` fits the width only, so 40 on one line overflows nothing.
+    const room = { width: 200, height: 5 };
+    const fit = (fitPolicy: 'fill' | 'oneLine' | 'balance') =>
+      textLeafIn(
+        room,
+        leaf('Uma linha', {
+          size: 'fit',
+          fitPolicy,
+          floor: 10,
+          ceiling: 40,
+          measureFrom: 'capitals',
+        }),
+      );
+    for (const policy of ['fill', 'oneLine', 'balance'] as const) {
+      const laid = fit(policy);
+      expect(laid.overflow, policy).toBe(laid.fit!.overflow);
+    }
+    expect(fit('fill').overflow).toBeGreaterThan(0);
+    expect(fit('oneLine').fit).toEqual({ size: 40, lines: 1, overflow: 0 });
+  });
+});
+
+describe('the parameters fit and hug do not read', () => {
+  // At 20 px in 230, these words end on an orphan that rebreak moves (the rebreak test below).
+  const words = 'Prazo final para as inscrições do concurso de amanhã';
+
+  it('hugs the measured lines whatever rebreak says', () => {
+    const room = { width: 230, height: Infinity };
+    const kept = textLeafIn(room, leaf(words, { size: 'hug' }));
+    const asked = textLeafIn(room, leaf(words, { size: 'hug', rebreak: 'yes' }));
+    // The control: rebreak would move a word in the lines hug draws.
+    const grown = textLeafIn(room, leaf(words, { size: 'grow' }));
+    expect(rebreak(runsOf(grown.draft), measures(kept.draft as TextDraft).runs)).toBeDefined();
+    expect(runsOf(asked.draft)).toEqual(runsOf(kept.draft));
+    expect([asked.width, asked.height]).toEqual([kept.width, kept.height]);
+  });
+
+  it('fits and draws the measured lines whatever rebreak says', () => {
+    const room = { width: 230, height: 1000 };
+    const at20 = { size: 'fit', floor: 20, ceiling: 20 } as const;
+    const kept = textLeafIn(room, leaf(words, at20));
+    const asked = textLeafIn(room, leaf(words, { ...at20, rebreak: 'yes' }));
+    // The control: the same words grown at 20 with rebreak do move a word.
+    const moved = textLeafIn(room, leaf(words, { size: 'grow', rebreak: 'yes' }));
+    expect(kept.fit?.size).toBe(20);
+    expect(runsOf(moved.draft)).not.toEqual(runsOf(kept.draft));
+    expect(runsOf(asked.draft)).toEqual(runsOf(kept.draft));
+  });
+
+  it('fits whatever minHeight says', () => {
+    const fit = { size: 'fit', floor: 10, ceiling: 40 } as const;
+    const kept = textLeafIn(ROOM, leaf(WORDS, fit));
+    const asked = textLeafIn(ROOM, leaf(WORDS, { ...fit, minHeight: 500 }));
+    expect(kept.height).toBeLessThan(500);
+    expect(asked.height).toBe(kept.height);
+    expect((asked.draft as TextDraft).box).toEqual((kept.draft as TextDraft).box);
+  });
 });
 
 describe('the preparation steps, in their fixed order', () => {
