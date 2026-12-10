@@ -1,5 +1,11 @@
 # @tyto/cli
 
+## 0.13.25
+
+### Patch Changes
+
+- @tyto/command-line@0.12.20
+
 ## 0.13.24
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @tyto/desktop
 
+## 0.29.20
+
+### Patch Changes
+
+- @tyto/templates@1.3.24
+  - @tyto/command-line@0.12.20
+
 ## 0.29.19
 
 ### Patch Changes

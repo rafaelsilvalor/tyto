@@ -1,5 +1,13 @@
 # @tyto/house-style
 
+## 0.9.8
+
+### Patch Changes
+
+- Updated dependencies [3fcc71a]
+- Updated dependencies [68f5c3c]
+  - @tyto/template-kit@0.31.0
+
 ## 0.9.7
 
 ### Patch Changes
