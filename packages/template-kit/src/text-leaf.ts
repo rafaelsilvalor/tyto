@@ -1,9 +1,12 @@
-import { group, runsOf, text } from '@tyto/core/template';
+import { group, lineBreak, run, runsOf, text } from '@tyto/core/template';
 
+import { balance, breakPieces } from './balance.js';
 import { type Anchor, type Block, block } from './blocks.js';
 import { DEFAULT_METRICS, type FontMetrics, capOffset } from './cap-text.js';
+import { type Fit, fitSizes } from './fit-text.js';
 import { KEEP_TOGETHER_RULES, type KeepTogetherRule, keepTogether } from './keep-together.js';
 import { type LabelValueParameters, type LabelValueStyles, labelValueRuns } from './label-value.js';
+import { reportOverflow } from './page.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
 import { rebreak } from './rhythm.js';
 import { lines as linesOf, plain } from './rows.js';
@@ -15,16 +18,16 @@ import {
   capitals,
 } from './text.js';
 
-import type { RichText, TextRun } from '@tyto/core';
+import type { RichText, TemplateContext, TextRun } from '@tyto/core';
 import type { NonEmpty, TextDraft } from '@tyto/core/template';
 
 /**
- * One text leaf (TYTO-920, ADR 0234): the brief's words in a box that is the room (`fixed`) or
- * grows to its lines (`grow`); part B adds the largest type that fits (`fit`) and a box as wide as
- * its widest line (`hug`). Seven kit pieces answered those questions on their own; `textIn`,
- * `grownTextIn`, `capText`, and `signatureLine` and `slideCounter` over `capText`, are shortcuts
- * over this leaf now, drawing byte for byte what they drew (`text-frozen.test.ts`); `fitText`
- * and `huggedText` follow in part B.
+ * One text leaf (TYTO-920, ADR 0234): the brief's words in a box that is the room (`fixed`),
+ * grows to its lines (`grow`), takes the largest type that fits (`fit`) or is as wide as its
+ * widest line (`hug`). Seven kit pieces answered those questions on their own — `textIn`,
+ * `grownTextIn`, `capText`, `fitText`, `huggedText`, and `signatureLine` and `slideCounter` over
+ * `capText` — and they are shortcuts over this leaf now, drawing byte for byte what they drew
+ * (`text-frozen.test.ts`).
  *
  * The names are not `text`, `textIn` and `TEXT_PARAMETERS`: the first is core's text node, which
  * the kit and templates import beside the kit; the other two are the fixed box's published
@@ -36,11 +39,11 @@ export const TEXT_LEAF_PARAMETERS = {
   size: {
     kind: 'choice',
     default: 'fixed',
-    choices: ['fixed', 'grow'],
+    choices: ['fixed', 'grow', 'fit', 'hug'],
     description:
-      'How the box answers its room: the room itself, or as tall as its lines. One choice, ' +
-      'which `fit` and `hug` join (TYTO-920 part B): grow and fit are opposite answers to text ' +
-      'that does not fit, and must not be combinable.',
+      'How the box answers its room: the room itself, as tall as its lines, the largest type ' +
+      'that fits the room, or as wide as its widest line. One choice: grow and fit are ' +
+      'opposite answers to text that does not fit.',
   },
   growBy: {
     kind: 'choice',
@@ -96,6 +99,52 @@ export const TEXT_LEAF_PARAMETERS = {
     min: 0,
     description: 'With `grow`: the least height the block takes, in px, however few its lines.',
   },
+  fitPolicy: {
+    kind: 'choice',
+    default: 'fill',
+    choices: ['fill', 'oneLine', 'balance'],
+    description:
+      "With `fit`: what fits — the room's width and height, one line, or balanced lines that " +
+      'end on no function word where they can help it.',
+  },
+  floor: { kind: 'length', default: 24, min: 1, description: 'With `fit`: the smallest size.' },
+  ceiling: { kind: 'length', default: 48, min: 1, description: 'With `fit`: the largest size.' },
+  step: {
+    kind: 'length',
+    default: 1,
+    min: 0,
+    description: 'With `fit`: from one size tried to the next, in px; 0 is continuous.',
+  },
+  start: {
+    kind: 'choice',
+    default: 'ceiling',
+    choices: ['ceiling', 'whole'],
+    description: 'With `fit`: the first size tried, the ceiling or the whole pixel under it.',
+  },
+  floorLast: {
+    kind: 'choice',
+    default: 'always',
+    choices: ['always', 'on-step'],
+    description: 'With `fit`: whether the floor is tried last even when the step misses it.',
+  },
+  lineCap: {
+    kind: 'length',
+    default: 0,
+    min: 0,
+    description: 'With `fit`: the most lines a fitting size may take; 0 is no cap.',
+  },
+  keepWrittenLines: {
+    kind: 'choice',
+    default: 'no',
+    choices: ['first', 'no'],
+    description: 'With `fit`: `first` looks for a size that keeps the lines as written first.',
+  },
+  widthTolerance: {
+    kind: 'length',
+    default: 0.5,
+    min: 0,
+    description: 'With `fit`: px a line may run past the room and still fit.',
+  },
   estimatedAdvance: {
     kind: 'ratio',
     default: 0.55,
@@ -104,18 +153,24 @@ export const TEXT_LEAF_PARAMETERS = {
       "A character's advance, in em, when nothing can measure the text; with `grow` by lines, " +
       '0 counts only the lines the runs write.',
   },
-  keepTogether: {
-    kind: 'choice',
-    default: 'no',
-    choices: ['no', 'yes'],
-    description:
-      'Preparation, first: no-break spaces where the rules say two words stay on one line.',
+  slack: {
+    kind: 'length',
+    default: 1,
+    min: 0,
+    description: "With `hug`: px the text's box is wider than its widest line.",
   },
   capitals: {
     kind: 'choice',
     default: 'no',
     choices: ['no', 'yes'],
     description: 'Preparation, second: the words in capitals, as Portuguese sets them.',
+  },
+  keepTogether: {
+    kind: 'choice',
+    default: 'no',
+    choices: ['no', 'yes'],
+    description:
+      'Preparation, first: no-break spaces where the rules say two words stay on one line.',
   },
   rebreak: {
     kind: 'choice',
@@ -176,17 +231,20 @@ export interface TextLeafOptions {
     readonly given?: Partial<LabelValueParameters>;
     readonly value?: (value: string) => string;
   };
+  /** The words a balanced line should not end on (`fitPolicy: 'balance'`): the caller's data. */
+  readonly balance?: { readonly functionWords: ReadonlySet<string>; readonly locale?: string };
   /** With `grow` by lines: how many lines the text takes, when the caller knows. */
   readonly lines?: number;
   readonly name?: string;
   readonly measure?: Measure;
   readonly metrics?: FontMetrics;
+  readonly report?: TemplateContext['report'];
   /** Any other option of the text node (id, effects, transform…), passed through. */
   readonly text?: TextNodeOptions;
 }
 
-/** A laid-out text leaf: a block, and how far it runs past its room. */
-export type TextLeafBlock = Block & { readonly overflow: number };
+/** A laid-out text leaf: a block, how far it runs past its room, and the fit it chose. */
+export type TextLeafBlock = Block & { readonly overflow: number; readonly fit?: Fit };
 
 /**
  * The leaf as an area's child (ADR 0232): laid out in the room the area gives it, and absent when
@@ -203,15 +261,26 @@ export function textLeaf(options: TextLeafOptions): (room: Area) => TextLeafBloc
 
 /**
  * The words laid out in `room` by `size`, prepared first in a fixed order: keepTogether, then
- * capitals, then runs (highlights, or label/value), then rebreak (once measured). Its anchor
- * is at its first capitals and last baseline; `overflow` is how far it runs past a bounded room.
+ * capitals, then runs (highlights, or label/value), then balance (`fit` only), then rebreak
+ * (`fixed` and `grow` only, once measured). Its anchor is at its first capitals and last
+ * baseline; `overflow` is how far it runs past a bounded room.
  */
 export function textLeafIn(room: Area, options: TextLeafOptions): TextLeafBlock {
   const values = parameterValues(TEXT_LEAF_PARAMETERS, options.given ?? {});
   const size = values.typeSize > 0 ? values.typeSize : (options.style?.size ?? DEFAULT_TYPE_SIZE);
-  const runs = preparedRuns(preparedValue(options, values), options, size);
+  const value = preparedValue(options, values);
+  if (values.size === 'fit')
+    return measuredFrom(fitted(value, room, options, values), room, values);
+
+  const runs = preparedRuns(value, options, size);
   const mode =
-    values.size === 'fixed' ? fixed : values.growBy === 'height' ? grownByHeight : grownByLines;
+    values.size === 'fixed'
+      ? fixed
+      : values.size === 'hug'
+        ? hugged
+        : values.growBy === 'height'
+          ? grownByHeight
+          : grownByLines;
   const laid = (each: NonEmpty<TextRun> | undefined): TextLeafBlock =>
     mode(each, room, size, values, options);
   const first = laid(runs);
@@ -274,7 +343,7 @@ function rebroken(
   options: TextLeafOptions,
   laid: (runs: NonEmpty<TextRun>) => TextLeafBlock,
 ): TextLeafBlock {
-  if (values.rebreak === 'no' || runs === undefined) return first;
+  if (values.rebreak === 'no' || values.size === 'hug' || runs === undefined) return first;
   if (first.draft.kind !== 'text' || options.measure === undefined) return first;
   const draft = first.draft as TextDraft;
   const measured = options.measure({ ...draft, box: { w: draft.box.w } });
@@ -285,7 +354,8 @@ function rebroken(
 
 /** With `measureFrom: 'capitals'`, the overflow of the capitals' extent against the room. */
 function measuredFrom(laid: TextLeafBlock, room: Area, values: TextLeafParameters): TextLeafBlock {
-  if (values.measureFrom === 'box' || laid.anchor === undefined) return laid;
+  if (values.measureFrom === 'box' || values.size === 'fit' || laid.anchor === undefined)
+    return laid;
   const extent = laid.anchor.baseline - laid.anchor.capTop;
   return {
     ...laid,
@@ -410,6 +480,240 @@ function grownByLines(
   };
 }
 
+/**
+ * `hug`: as wide as its widest line — one line each when they fit the room's width, else wrapped
+ * there and measured again, the wrap's breaks kept — and grown by its lines; the node's box is
+ * `slack` wider than the block. With nothing to measure, `estimatedAdvance` em per character.
+ */
+function hugged(
+  runs: NonEmpty<TextRun> | undefined,
+  room: Area,
+  size: number,
+  values: TextLeafParameters,
+  options: TextLeafOptions,
+): TextLeafBlock {
+  if (runs === undefined) return nothing(0, 0);
+  const probe = (box: { readonly w?: number }) =>
+    text({
+      ...named(options),
+      runs,
+      box,
+      lineHeight: values.lineHeight,
+      valign: values.valign,
+      overflow: values.overflow,
+      ...options.text,
+    });
+  const maxWidth = room.width;
+  const fit = hugWidth((w) => options.measure?.(probe(w === undefined ? {} : { w })), maxWidth);
+  const width =
+    fit?.width ??
+    Math.min(maxWidth, Math.ceil(estimatedWidth(runs, size, values.estimatedAdvance)));
+  const drawn = grownByLines(
+    fit?.wrappedRuns ?? runs,
+    { width: width + values.slack, height: room.height },
+    size,
+    { ...values, estimatedAdvance: 0 },
+    { ...options, lines: fit?.lines ?? linesWritten(runs) },
+  );
+  return { ...drawn, width };
+}
+
+/** The widest line's width and the line count, or `undefined` when nothing can measure. */
+function hugWidth(
+  measure: (w?: number) => ReturnType<Measure>,
+  widest: number,
+):
+  | { readonly width: number; readonly lines: number; readonly wrappedRuns?: NonEmpty<TextRun> }
+  | undefined {
+  const natural = measure();
+  if (natural === undefined) return undefined;
+  if (natural.width <= widest) return { width: Math.ceil(natural.width), lines: natural.lines };
+  const laid = measure(widest);
+  if (laid === undefined) return { width: widest, lines: natural.lines };
+  const wrappedRuns = atLeastOne(laid.runs);
+  return {
+    width: Math.min(widest, Math.ceil(laid.width)),
+    lines: laid.lines,
+    ...(wrappedRuns === undefined ? {} : { wrappedRuns }),
+  };
+}
+
+/** `fit`: the largest of the sizes tried that `fitPolicy` says fits the room. */
+function fitted(
+  words: RichText,
+  room: Area,
+  options: TextLeafOptions,
+  values: TextLeafParameters,
+): TextLeafBlock {
+  const measure: Measure = options.measure ?? (() => undefined);
+  const style = options.style ?? {
+    font: { family: 'sans-serif', source: 'system' },
+    weight: 400,
+    color: '#000000',
+  };
+  const at = (size: number): TextStyle => ({ ...style, size });
+  // Every option but the size: what the drawn text and its probes are set with.
+  // The probes are not measured by the leaf they lay out; `layout` measures them once.
+  const { runs: _runs, labelValue: _labelValue, measure: _measure, ...rest } = options;
+  const leafAt = (size: number, given: Partial<TextLeafParameters>) => (area: Area) =>
+    textLeafIn(area, {
+      ...rest,
+      ...(given.size === 'fixed' || options.measure === undefined
+        ? {}
+        : { measure: options.measure }),
+      value: words,
+      style: at(size),
+      given: {
+        ...values,
+        ...given,
+        capitals: 'no',
+        keepTogether: 'no',
+        rebreak: 'no',
+        typeSize: 0,
+      },
+    });
+
+  if (values.fitPolicy === 'balance') return balanced(words, room, at, values, options);
+
+  const written = linesOf(words).map((line) => plain(line));
+  const layout = (size: number): { readonly lines: number; readonly width: number } => {
+    const probe = leafAt(size, { size: 'fixed' })({ width: room.width, height: 0 }).draft;
+    const measured =
+      probe.kind === 'text'
+        ? measure({ ...(probe as TextDraft), box: { w: room.width } })
+        : undefined;
+    if (measured !== undefined) return measured;
+    const widest = Math.max(0, ...written.map((line) => [...line].length));
+    return { lines: written.length, width: widest * values.estimatedAdvance * size };
+  };
+  const metrics = options.metrics ?? DEFAULT_METRICS;
+  const height = (size: number, lines: number): number =>
+    values.measureFrom === 'capitals'
+      ? (lines - 1) * size * values.lineHeight + size * metrics.capHeight
+      : lines * size * values.lineHeight;
+
+  let size: number;
+  let overflow = 0;
+  if (values.fitPolicy === 'oneLine') {
+    size = oneLineSize(words, room, at, values, measure, layout);
+  } else {
+    const sizes = fitSizes(values);
+    const fits = (each: number, keepLines: boolean): boolean => {
+      const laid = layout(each);
+      return (
+        laid.width <= room.width + values.widthTolerance &&
+        height(each, laid.lines) <= room.height &&
+        (!keepLines || laid.lines <= Math.max(1, written.length)) &&
+        (values.lineCap === 0 || laid.lines <= values.lineCap)
+      );
+    };
+    const chosen =
+      (values.keepWrittenLines === 'first' ? sizes.find((each) => fits(each, true)) : undefined) ??
+      sizes.find((each) => fits(each, false));
+    size = chosen ?? values.floor;
+    if (chosen === undefined) {
+      const bottom = height(size, layout(size).lines);
+      overflow = Math.max(0, bottom - room.height);
+      if (options.report !== undefined) reportOverflow(options.report, bottom, room.height);
+    }
+  }
+  const drawn = leafAt(size, { size: 'grow', growBy: 'height', minHeight: 0 })({
+    width: room.width,
+    height: Infinity,
+  });
+  return { ...drawn, overflow, fit: { size, lines: layout(size).lines, overflow } };
+}
+
+/** `oneLine`: continuous with a step of 0, otherwise the largest size laid on one line. */
+function oneLineSize(
+  words: RichText,
+  room: Area,
+  at: (size: number) => TextStyle,
+  values: TextLeafParameters,
+  measure: Measure,
+  layout: (size: number) => { readonly lines: number },
+): number {
+  const ceiling = Math.max(values.floor, values.ceiling);
+  if (values.step === 0) {
+    const natural = naturalWidthOf(words, at(ceiling), measure);
+    if (natural === undefined || natural <= room.width) return ceiling;
+    return Math.max(values.floor, (ceiling * room.width) / natural);
+  }
+  const sizes = fitSizes(values);
+  return sizes.find((size) => layout(size).lines === 1) ?? sizes[sizes.length - 1] ?? values.floor;
+}
+
+/** How wide the words come out on one line, rounded up; 0 empty, nothing when unmeasurable. */
+function naturalWidthOf(value: RichText, style: TextStyle, measure: Measure): number | undefined {
+  const runs = preparedRuns(value, { style }, style.size);
+  if (runs === undefined) return 0;
+  const measured = measure(text({ runs, box: {} }));
+  return measured === undefined ? undefined : Math.ceil(measured.width);
+}
+
+/**
+ * `balance`: the kit's balanced breaks over the words' plain text, each written line kept. It
+ * reads plain text, so the highlights are not drawn (ADR 0234), as `fitText` drew it.
+ */
+function balanced(
+  words: RichText,
+  room: Area,
+  at: (size: number) => TextStyle,
+  values: TextLeafParameters,
+  options: TextLeafOptions,
+): TextLeafBlock {
+  const measure: Measure = options.measure ?? (() => undefined);
+  const pieces: string[] = [];
+  const forced = new Set<number>();
+  for (const line of linesOf(words)) {
+    const split = breakPieces(plain(line));
+    if (pieces.length > 0 && split.length > 0) forced.add(pieces.length);
+    pieces.push(...split);
+  }
+  const reference = Math.max(values.floor, values.ceiling);
+  const style = at(reference);
+  const runStyle = { font: style.font, size: reference, weight: style.weight, color: style.color };
+  const setting = balance({
+    pieces,
+    forced,
+    widthOf: (from, to) =>
+      measure(text({ runs: [run(pieces.slice(from, to).join(' '), runStyle)], box: {} }))?.width,
+    reference,
+    box: { w: room.width, h: room.height },
+    lineHeight: values.lineHeight,
+    sizes: { floor: values.floor, ceiling: reference, step: values.step === 0 ? 1 : values.step },
+    functionWords: options.balance?.functionWords ?? new Set<string>(),
+    ...(options.balance?.locale === undefined ? {} : { locale: options.balance.locale }),
+  });
+  const size = setting?.size ?? values.floor;
+  const starts = setting?.starts ?? [0];
+  const drawnStyle = { ...runStyle, size };
+  const runs: TextRun[] = [];
+  for (const [index, start] of starts.entries()) {
+    if (index > 0) runs.push(lineBreak());
+    runs.push(run(pieces.slice(start, starts[index + 1] ?? pieces.length).join(' '), drawnStyle));
+  }
+  const [first = run('', drawnStyle), ...others] = runs;
+  const overflow =
+    setting === undefined || !Number.isFinite(setting.overflow) ? 0 : setting.overflow;
+  if (options.report !== undefined && overflow > 0)
+    options.report({ code: 'W_TEMPLATE_OVERFLOW', overflow });
+  const height = starts.length * values.lineHeight * size;
+  const draft = text({
+    ...options.text,
+    ...named(options),
+    runs: [first, ...others],
+    box: { w: room.width },
+    ...nodeValues(values),
+  });
+  return {
+    ...block(room.width, height, draft),
+    anchor: anchorIn(height, starts.length, size, values, options.metrics),
+    overflow,
+    fit: { size, lines: starts.length, overflow },
+  };
+}
+
 /* -------------------------------------------------------------------- helpers -- */
 
 function named(options: TextLeafOptions): { readonly name?: string } {
@@ -454,6 +758,11 @@ function estimatedLines(
   if (advance <= 0 || !Number.isFinite(width)) return written.length;
   const perLine = Math.max(1, Math.floor(width / (size * advance)));
   return written.reduce((sum, characters) => sum + Math.max(1, Math.ceil(characters / perLine)), 0);
+}
+
+/** The longest written line's characters times an estimated advance. */
+function estimatedWidth(runs: readonly TextRun[], size: number, advance: number): number {
+  return Math.max(...charactersPerLine(runs)) * advance * size;
 }
 
 function charactersPerLine(runs: readonly TextRun[]): number[] {

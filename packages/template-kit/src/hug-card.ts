@@ -1,8 +1,10 @@
-import { group, rect, text } from '@tyto/core/template';
+import { group, rect } from '@tyto/core/template';
 
 import { type Block, anchorOf, at, firstBaselineOf } from './blocks.js';
-import { type FontMetrics, capText } from './cap-text.js';
 import { type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
+import { textLeafIn } from './text-leaf.js';
+
+import type { FontMetrics } from './cap-text.js';
 
 import type { Measure, TextBlockOptions } from './text.js';
 import type { Color, Paint, TextRun } from '@tyto/core';
@@ -67,60 +69,28 @@ export function huggedText(
     readonly text?: Omit<TextBlockOptions, 'name' | 'lineHeight' | 'transform'>;
   } = {},
 ): Block {
-  const values = parameterValues(HUGGED_TEXT_PARAMETERS, given);
-  const draft = (box: { readonly w?: number }) =>
-    text({
-      ...(options.name === undefined ? {} : { name: options.name }),
-      runs,
-      box,
-      lineHeight: values.lineHeight,
-      ...options.text,
-    });
-  const fit = hugWidth((w) => options.measure?.(draft(w === undefined ? {} : { w })), maxWidth);
-  const lines = runs.filter((each) => each.kind === 'break').length + 1;
-  const width = fit?.width ?? Math.min(maxWidth, Math.ceil(estimatedWidth(runs, values)));
-  const drawn = capText(
-    fit?.wrappedRuns ?? runs,
-    { width: width + values.slack, height: Infinity },
-    { size: values.size, lineHeight: values.lineHeight },
+  const { size, ...values } = parameterValues(HUGGED_TEXT_PARAMETERS, given);
+  const { valign, overflow } = options.text ?? {};
+  // The text's own align and letter spacing reach the measuring node and not the drawn one,
+  // as they did when the drawn line was a capText at its defaults.
+  const { width, height, draft, anchor } = textLeafIn(
+    { width: maxWidth, height: Infinity },
     {
+      runs,
+      given: {
+        size: 'hug',
+        typeSize: size,
+        ...values,
+        ...(valign === undefined ? {} : { valign }),
+        ...(overflow === undefined ? {} : { overflow }),
+      },
       ...(options.name === undefined ? {} : { name: options.name }),
       ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
+      ...(options.measure === undefined ? {} : { measure: options.measure }),
       ...(options.text === undefined ? {} : { text: options.text }),
-      lines: fit?.lines ?? lines,
     },
   );
-  return { ...drawn, width };
-}
-
-/** The widest line's width and the line count, or `undefined` when nothing can measure. */
-function hugWidth(
-  measure: (w?: number) => ReturnType<Measure>,
-  widest: number,
-):
-  | { readonly width: number; readonly lines: number; readonly wrappedRuns?: NonEmpty<TextRun> }
-  | undefined {
-  const natural = measure();
-  if (natural === undefined) return undefined;
-  if (natural.width <= widest) return { width: Math.ceil(natural.width), lines: natural.lines };
-  const laid = measure(widest);
-  if (laid === undefined) return { width: widest, lines: natural.lines };
-  const [first, ...others] = laid.runs;
-  return {
-    width: Math.min(widest, Math.ceil(laid.width)),
-    lines: laid.lines,
-    ...(first === undefined ? {} : { wrappedRuns: [first, ...others] }),
-  };
-}
-
-/** The longest written line's characters times an estimated advance. */
-function estimatedWidth(runs: readonly TextRun[], values: HuggedTextParameters): number {
-  const lines: number[] = [0];
-  for (const each of runs) {
-    if (each.kind === 'break') lines.push(0);
-    else if (each.kind === 'text') lines[lines.length - 1]! += [...each.text].length;
-  }
-  return Math.max(...lines) * values.estimatedAdvance * values.size;
+  return anchor === undefined ? { width, height, draft } : { width, height, draft, anchor };
 }
 
 /* ---------------------------------------------------------------------- the card -- */
