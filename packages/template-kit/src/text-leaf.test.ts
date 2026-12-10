@@ -92,16 +92,25 @@ const WORDS = 'Inscrições abertas para o concurso de analista';
 const ROOM = { width: 200, height: 300 };
 
 describe('the text leaf: one size choice', () => {
-  it('answers the same room two ways', () => {
+  it('answers the same room four ways', () => {
     const fixed = textLeafIn(ROOM, leaf(WORDS, { size: 'fixed' }));
     const grown = textLeafIn(ROOM, leaf(WORDS, { size: 'grow' }));
+    const hugged = textLeafIn(ROOM, leaf(WORDS, { size: 'hug' }));
+    const fitted = textLeafIn(ROOM, leaf(WORDS, { size: 'fit', floor: 10, ceiling: 40 }));
+
     // fixed is the room; grow is as tall as its 3 lines of 20 × 1.2.
     expect([fixed.width, fixed.height]).toEqual([200, 300]);
     expect([grown.width, grown.height]).toEqual([200, 3 * 24]);
+    // hug: as wide as its widest wrapped line (175), its box 1 px wider.
+    expect(hugged.width).toBe(175);
+    expect((hugged.draft as TextDraft).box.w).toBe(176);
+    // fit takes the largest size whose lines fit 200 × 300.
+    expect(fitted.fit?.size).toBe(40);
+    expect(fitted.overflow).toBe(0);
   });
 
-  it('declares size as one choice, fixed by default', () => {
-    expect(TEXT_LEAF_PARAMETERS.size.choices).toEqual(['fixed', 'grow']);
+  it('declares size as one choice of four, fixed by default', () => {
+    expect(TEXT_LEAF_PARAMETERS.size.choices).toEqual(['fixed', 'grow', 'fit', 'hug']);
     expect(parameterValues(TEXT_LEAF_PARAMETERS, {})).toMatchObject({
       size: 'fixed',
       growBy: 'height',
@@ -179,6 +188,42 @@ describe('the preparation steps, in their fixed order', () => {
     ]);
   });
 
+  it('balances over plain text, so the highlights are not drawn', () => {
+    const laid = textLeafIn(
+      ROOM,
+      leaf('Um **concurso** aberto', { size: 'fit', fitPolicy: 'balance', floor: 10, ceiling: 30 }),
+    );
+    const spans = runsOf(laid.draft).filter((each) => each.kind === 'text');
+    expect(new Set(spans.map((each) => each.weight))).toEqual(new Set([400]));
+  });
+
+  it('balances in whole pixels when the step is 0, so the size search ends', () => {
+    // A step of 0 means "the ceiling, then the floor" to the fill policy, but the balance
+    // search divides by its step, so the leaf hands it 1. Handed 0, that search never ends; the
+    // word list below is asked once per candidate setting, so it turns the hang into a failure.
+    class BoundedWords extends Set<string> {
+      asked = 0;
+      override has(word: string): boolean {
+        this.asked += 1;
+        if (this.asked > 100_000) throw new Error('the balance search did not end');
+        return super.has(word);
+      }
+    }
+    const functionWords = new BoundedWords(['em', 'o']);
+    const laid = textLeafIn(
+      ROOM,
+      leaf(
+        'Um concurso aberto em todo o país',
+        { size: 'fit', fitPolicy: 'balance', floor: 10, ceiling: 30, step: 0 },
+        { balance: { functionWords } },
+      ),
+    );
+    expect(laid.fit).toBeDefined();
+    expect(Number.isInteger(laid.fit!.size)).toBe(true);
+    expect(laid.fit!.size).toBeGreaterThanOrEqual(10);
+    expect(laid.fit!.size).toBeLessThanOrEqual(30);
+  });
+
   it('moves a word down once measured when rebreak is asked, and only then', () => {
     const words = 'Prazo final para as inscrições do concurso de amanhã';
     const room = { width: 230, height: Infinity };
@@ -204,6 +249,20 @@ describe('the leaf in an area', () => {
       );
     expect(column('when-empty').height).toBe(10);
     expect(column('never').height).toBe(5 + 7 + 10);
+  });
+
+  it('hugs its one line in a row that hugs, built with an unbounded width', () => {
+    const box = sized(rect({ name: 'box', size: { w: 50, h: 10 } }));
+    const row = areaIn(
+      { width: 1000, height: 100 },
+      area({
+        flow: 'row',
+        gap: 10,
+        children: [textLeaf(leaf('Uma linha só', { size: 'hug' })), box],
+      }),
+    );
+    // 12 characters at 10 px and two spaces at 5: one line, 110 wide, then the gap and the box.
+    expect(row.width).toBe(110 + 10 + 50);
   });
 });
 

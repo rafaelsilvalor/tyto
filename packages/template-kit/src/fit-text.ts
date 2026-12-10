@@ -1,22 +1,10 @@
-import { lineBreak, run, text } from '@tyto/core/template';
-
-import { balance, breakPieces } from './balance.js';
-import { type Block, block } from './blocks.js';
-import { DEFAULT_METRICS, type FontMetrics } from './cap-text.js';
-import { reportOverflow } from './page.js';
+import { type Block } from './blocks.js';
 import { type Area, type ParameterSchema, type ValuesOf, parameterValues } from './parameters.js';
-import { lines as linesOf, plain } from './rows.js';
-import {
-  type Measure,
-  type TextBlockOptions,
-  type TextStyle,
-  grownTextBlock,
-  naturalWidth,
-  textBlock,
-} from './text.js';
+import { textLeafIn } from './text-leaf.js';
 
-import type { RichText, TemplateContext, TextRun } from '@tyto/core';
-import type { TextDraft } from '@tyto/core/template';
+import type { FontMetrics } from './cap-text.js';
+import type { Measure, TextBlockOptions, TextStyle } from './text.js';
+import type { RichText, TemplateContext } from '@tyto/core';
 
 /**
  * The largest size at which a text fits its room, as one primitive (TYTO-889, ADR 0224).
@@ -152,6 +140,8 @@ export function fitSizes(
  * `words` at the largest of `fitSizes` that `policy` says fits `area`, as a block as wide as the
  * area and as tall as its lines; when none fits, at the floor, with the overflow reported. The
  * block carries the `fit` it chose, for a caller that places other things by it.
+ *
+ * A shortcut over the text leaf with `size: 'fit'` (TYTO-920, ADR 0234).
  */
 export function fitText(
   words: RichText,
@@ -169,136 +159,36 @@ export function fitText(
   } = {},
 ): Block & { readonly fit: Fit } {
   const values = parameterValues(FIT_TEXT_PARAMETERS, given);
-  const measure: Measure = options.measure ?? (() => undefined);
-  const drawOptions: TextBlockOptions = {
-    ...options.text,
+  const { letterSpacing, valign, overflow, ...text } = options.text ?? {};
+  const laid = textLeafIn(area, {
+    value: words,
+    style,
+    given: {
+      size: 'fit',
+      fitPolicy: typeof policy === 'string' ? policy : 'balance',
+      ...values,
+      ...(letterSpacing === undefined ? {} : { letterSpacing }),
+      ...(valign === undefined ? {} : { valign }),
+      ...(overflow === undefined ? {} : { overflow }),
+    },
+    ...(typeof policy === 'string'
+      ? {}
+      : {
+          balance: {
+            functionWords: policy.functionWords,
+            ...(policy.locale === undefined ? {} : { locale: policy.locale }),
+          },
+        }),
     ...(options.name === undefined ? {} : { name: options.name }),
-    align: values.align,
-    lineHeight: values.lineHeight,
-  };
-  const at = (size: number): TextStyle => ({ ...style, size });
-
-  if (typeof policy !== 'string') {
-    return balanced(words, area, at, policy, values, measure, drawOptions, options.report);
-  }
-
-  const written = linesOf(words).map((line) => plain(line));
-  const layout = (size: number): { readonly lines: number; readonly width: number } => {
-    const probe = textBlock(words, { w: area.width, h: 0 }, at(size), drawOptions).draft;
-    const measured =
-      probe.kind === 'text'
-        ? measure({ ...(probe as TextDraft), box: { w: area.width } })
-        : undefined;
-    if (measured !== undefined) return measured;
-    const widest = Math.max(0, ...written.map((line) => [...line].length));
-    return { lines: written.length, width: widest * values.estimatedAdvance * size };
-  };
-  const metrics = options.metrics ?? DEFAULT_METRICS;
-  const height = (size: number, lines: number): number =>
-    values.measureFrom === 'capitals'
-      ? (lines - 1) * size * values.lineHeight + size * metrics.capHeight
-      : lines * size * values.lineHeight;
-
-  let size: number;
-  let overflow = 0;
-  if (policy === 'oneLine') {
-    size = oneLineSize(words, area, at, values, measure, layout);
-  } else {
-    const sizes = fitSizes(values);
-    const fits = (each: number, keepLines: boolean): boolean => {
-      const laid = layout(each);
-      return (
-        laid.width <= area.width + values.widthTolerance &&
-        height(each, laid.lines) <= area.height &&
-        (!keepLines || laid.lines <= Math.max(1, written.length)) &&
-        (values.lineCap === 0 || laid.lines <= values.lineCap)
-      );
-    };
-    const chosen =
-      (values.keepWrittenLines === 'first' ? sizes.find((each) => fits(each, true)) : undefined) ??
-      sizes.find((each) => fits(each, false));
-    size = chosen ?? values.floor;
-    if (chosen === undefined) {
-      const bottom = height(size, layout(size).lines);
-      overflow = Math.max(0, bottom - area.height);
-      if (options.report !== undefined) reportOverflow(options.report, bottom, area.height);
-    }
-  }
-  const drawn = grownTextBlock(words, area.width, 0, at(size), measure, drawOptions);
-  return { ...drawn, fit: { size, lines: layout(size).lines, overflow } };
-}
-
-/** `oneLine`: continuous with a step of 0, otherwise the largest size laid on one line. */
-function oneLineSize(
-  words: RichText,
-  area: Area,
-  at: (size: number) => TextStyle,
-  values: FitTextParameters,
-  measure: Measure,
-  layout: (size: number) => { readonly lines: number },
-): number {
-  const ceiling = Math.max(values.floor, values.ceiling);
-  if (values.step === 0) {
-    const natural = naturalWidth(words, at(ceiling), measure);
-    if (natural === undefined || natural <= area.width) return ceiling;
-    return Math.max(values.floor, (ceiling * area.width) / natural);
-  }
-  const sizes = fitSizes(values);
-  return sizes.find((size) => layout(size).lines === 1) ?? sizes[sizes.length - 1] ?? values.floor;
-}
-
-/** `balance`: the kit's balanced breaks, over the words' plain text, each written line kept. */
-function balanced(
-  words: RichText,
-  area: Area,
-  at: (size: number) => TextStyle,
-  policy: Exclude<FitPolicy, string>,
-  values: FitTextParameters,
-  measure: Measure,
-  drawOptions: TextBlockOptions,
-  report: TemplateContext['report'] | undefined,
-): Block & { readonly fit: Fit } {
-  const pieces: string[] = [];
-  const forced = new Set<number>();
-  for (const line of linesOf(words)) {
-    const split = breakPieces(plain(line));
-    if (pieces.length > 0 && split.length > 0) forced.add(pieces.length);
-    pieces.push(...split);
-  }
-  const reference = Math.max(values.floor, values.ceiling);
-  const style = at(reference);
-  const runStyle = { font: style.font, size: reference, weight: style.weight, color: style.color };
-  const setting = balance({
-    pieces,
-    forced,
-    widthOf: (from, to) =>
-      measure(text({ runs: [run(pieces.slice(from, to).join(' '), runStyle)], box: {} }))?.width,
-    reference,
-    box: { w: area.width, h: area.height },
-    lineHeight: values.lineHeight,
-    sizes: { floor: values.floor, ceiling: reference, step: values.step === 0 ? 1 : values.step },
-    functionWords: policy.functionWords,
-    ...(policy.locale === undefined ? {} : { locale: policy.locale }),
+    ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
+    ...(options.measure === undefined ? {} : { measure: options.measure }),
+    ...(options.report === undefined ? {} : { report: options.report }),
+    text,
   });
-  const size = setting?.size ?? values.floor;
-  const starts = setting?.starts ?? [0];
-  const drawnStyle = { ...runStyle, size };
-  const runs: TextRun[] = [];
-  for (const [index, start] of starts.entries()) {
-    if (index > 0) runs.push(lineBreak());
-    runs.push(run(pieces.slice(start, starts[index + 1] ?? pieces.length).join(' '), drawnStyle));
-  }
-  const [first = run('', drawnStyle), ...others] = runs;
-  const overflow =
-    setting === undefined || !Number.isFinite(setting.overflow) ? 0 : setting.overflow;
-  if (report !== undefined && overflow > 0) report({ code: 'W_TEMPLATE_OVERFLOW', overflow });
-  const height = starts.length * values.lineHeight * size;
   return {
-    ...block(
-      area.width,
-      height,
-      text({ ...drawOptions, runs: [first, ...others], box: { w: area.width } }),
-    ),
-    fit: { size, lines: starts.length, overflow },
+    width: laid.width,
+    height: laid.height,
+    draft: laid.draft,
+    fit: laid.fit ?? { size: values.floor, lines: 0, overflow: laid.overflow },
   };
 }
