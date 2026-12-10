@@ -1,6 +1,6 @@
 {
   "name": "@tyto/cli",
-  "version": "0.13.24",
+  "version": "0.13.25",
   "private": true,
   "type": "module",
   "description": "Command-line interface (commander).",
